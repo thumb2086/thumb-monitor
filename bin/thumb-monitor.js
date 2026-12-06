@@ -17,6 +17,33 @@
  */
 
 const { spawnSync } = require("child_process");
+const fs = require("fs");
+const path = require("path");
+const os = require("os");
+
+// Windows 上 bun 常以 .cmd/.ps1 shim 存在（npm 全域或 %USERPROFILE%\.bun\bin），
+// spawnSync 不會自動解析這些 shim，所以主動把實際可執行檔找出來。
+function resolveBun() {
+  if (process.platform !== "win32") return "bun";
+  const home = os.homedir();
+  const candidates = [
+    path.join(home, ".bun", "bin", "bun.exe"),
+    path.join(process.env.APPDATA || path.join(home, "AppData", "Roaming"), "npm", "bun.cmd"),
+    path.join(process.env.LOCALAPPDATA || path.join(home, "AppData", "Local"), "Microsoft", "WinGet", "Links", "bun.exe"),
+  ];
+  for (const c of candidates) {
+    try {
+      if (c.endsWith(".exe") && fs.existsSync(c)) return c;
+    } catch (_) {}
+  }
+  // 退路：用 where.exe 查 PATH，優先 .exe 再 .cmd（避開無副檔名的 bash 腳本）
+  const w = spawnSync("where.exe", ["bun"], { stdio: ["ignore", "pipe", "ignore"] });
+  const lines = (w.status === 0 && w.stdout ? w.stdout.toString() : "")
+    .split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  const pick = lines.find((l) => /\.exe$/i.test(l)) || lines.find((l) => /\.cmd$/i.test(l)) || lines[0];
+  if (pick) return pick;
+  return "bun";
+}
 
 function parseArgs(argv) {
   const a = {
@@ -100,12 +127,14 @@ async function main() {
   // --- TUI：需 Bun 的 FFI ---
   const isBun = typeof Bun !== "undefined";
   if (!isBun) {
-    const bunPath = process.platform === "win32" ? "bun.exe" : "bun";
-    const probe = spawnSync(bunPath, ["--version"], { stdio: "ignore" });
+    const bunPath = resolveBun();
+    // Windows 的 .cmd/.ps1 shim 需要 shell 才能執行；.exe 則直接跑。
+    const needShell = process.platform === "win32" && !/\.exe$/i.test(bunPath);
+    const probe = spawnSync(bunPath, ["--version"], { stdio: "ignore", shell: needShell });
     if (probe.status === 0) {
       const entry = __filename;
       const fwd = process.argv.slice(2);
-      const r = spawnSync(bunPath, [entry, ...fwd], { stdio: "inherit", shell: process.platform === "win32" });
+      const r = spawnSync(bunPath, [entry, ...fwd], { stdio: "inherit", shell: needShell });
       process.exit(r.status == null ? 1 : r.status);
     }
     console.error("分頁 TUI 需要 Bun（OpenTUI 原生 FFI）。請先安裝：winget install Oven-sh.Bun  (或 https://bun.sh)");
