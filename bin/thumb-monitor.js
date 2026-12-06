@@ -26,17 +26,20 @@ const os = require("os");
 function resolveBun() {
   if (process.platform !== "win32") return "bun";
   const home = os.homedir();
+  const appdata = process.env.APPDATA || path.join(home, "AppData", "Roaming");
   const candidates = [
     path.join(home, ".bun", "bin", "bun.exe"),
-    path.join(process.env.APPDATA || path.join(home, "AppData", "Roaming"), "npm", "bun.cmd"),
+    // npm 全域安裝時 bun.cmd 實際指向這個真身
+    path.join(appdata, "npm", "node_modules", "bun", "bin", "bun.exe"),
+    path.join(appdata, "npm", "bun.exe"),
     path.join(process.env.LOCALAPPDATA || path.join(home, "AppData", "Local"), "Microsoft", "WinGet", "Links", "bun.exe"),
   ];
   for (const c of candidates) {
     try {
-      if (c.endsWith(".exe") && fs.existsSync(c)) return c;
+      if (fs.existsSync(c)) return c;
     } catch (_) {}
   }
-  // 退路：用 where.exe 查 PATH，優先 .exe 再 .cmd（避開無副檔名的 bash 腳本）
+  // 退路：用 where.exe 查 PATH，優先 .exe（真身）再 .cmd
   const w = spawnSync("where.exe", ["bun"], { stdio: ["ignore", "pipe", "ignore"] });
   const lines = (w.status === 0 && w.stdout ? w.stdout.toString() : "")
     .split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
