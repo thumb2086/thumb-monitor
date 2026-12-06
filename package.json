@@ -1,6 +1,6 @@
 {
   "name": "thumb-monitor",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "三合一終端機/Web 監控面板：GPU 挖礦 (SRBMiner/unMineable) · 交易 (Hyperliquid/Solana) · opencode 用量統計 (OC Stats)。",
   "keywords": [
     "mining",

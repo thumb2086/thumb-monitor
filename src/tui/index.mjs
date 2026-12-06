@@ -15,6 +15,9 @@ import { createCliRenderer } from "@opentui/core";
 import { createRoot, useKeyboard } from "@opentui/react";
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import { createRequire } from "node:module";
+import { spawn } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { fetchAll } from "../trading/api.mjs";
 import { fetchStats, stopServer } from "../ocstats/client.mjs";
@@ -24,6 +27,25 @@ import { App as OcApp } from "./ocstats-app.cjs";
 
 const require = createRequire(import.meta.url);
 const { fetchMining } = require("../mining/data.cjs");
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+
+// TUI 啟動時同時起 Web 面板（免額外參數）。port 由 opts.webPort / --web-port / 預設 4868。
+let webChild = null;
+function startWeb(port) {
+  if (webChild) return;
+  try {
+    webChild = spawn(process.execPath, [path.join(HERE, "..", "web", "server.js")], {
+      env: { ...process.env, THUMB_MONITOR_PORT: String(port) },
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    webChild.on("error", () => {});
+    webChild.on("exit", () => { webChild = null; });
+  } catch (_) {}
+}
+function stopWeb() {
+  if (webChild) { try { webChild.kill(); } catch (_) {} webChild = null; }
+}
 
 const C = {
   bg: "#0b0e14",
@@ -110,6 +132,8 @@ function Root({ opts, registerRefresh }) {
 
 export async function runUnified(opts = {}) {
   const renderer = await createCliRenderer({ exitOnCtrlC: true, backgroundColor: C.bg });
+  // 同時啟動 Web 面板（預設 4868；--web=false 可關）
+  if (opts.web !== false) startWeb(opts.webPort || 4868);
   let refreshRef = null;
   const registerRefresh = useCallback((fn) => {
     refreshRef = fn;
@@ -120,6 +144,7 @@ export async function runUnified(opts = {}) {
       const n = (key.name || "").toLowerCase();
       if (n === "q" || (key.ctrl && n === "c")) {
         stopServer();
+        stopWeb();
         renderer.destroy();
       } else if (n === "r") {
         if (refreshRef) refreshRef();
@@ -138,6 +163,7 @@ export async function runUnified(opts = {}) {
   return new Promise((resolve) => {
     process.on("exit", () => {
       stopServer();
+      stopWeb();
       resolve();
     });
   });

@@ -51,6 +51,8 @@ function resolveBun() {
 function parseArgs(argv) {
   const a = {
     web: false,
+    noWeb: false,
+    webPort: undefined,
     demo: false,
     interval: 10,
     hl: undefined,
@@ -66,6 +68,8 @@ function parseArgs(argv) {
     if (x === "init") a.command = "init";
     else if (x === "check-pool") a.command = "check-pool";
     else if (x === "--web") a.web = true;
+    else if (x === "--no-web") a.noWeb = true;
+    else if (x === "--web-port") a.webPort = parseInt(argv[++i], 10) || a.webPort;
     else if (x === "--demo") a.demo = true;
     else if (x === "--interval") a.interval = parseInt(argv[++i], 10) || a.interval;
     else if (x === "--hl") a.hl = argv[++i];
@@ -89,7 +93,9 @@ Usage:
   minmon check-pool     測試各地區 stratum 端點、挑最快的
 
 Options:
-  --web                  啟動 Web 面板（預設 http://127.0.0.1:4868）
+  --web                  只啟動 Web 面板（預設 http://127.0.0.1:4868）
+  --no-web               TUI 啟動時不要同時開 Web（預設會一起開）
+  --web-port <n>         TUI 內嵌 Web 的連接埠（預設 4868）
   --demo                 示範資料
   --interval <秒>        更新間隔，預設 10
   --hl <0x..>            Hyperliquid 帳戶地址（預設你的 Phantom EVM）
@@ -146,7 +152,7 @@ async function main() {
   }
 
   const { runUnified } = await import("../src/tui/index.mjs");
-  await runUnified({ demo: a.demo, interval: a.interval, hl: a.hl, sol: a.sol, ocDays: a.ocDays });
+  await runUnified({ demo: a.demo, interval: a.interval, hl: a.hl, sol: a.sol, ocDays: a.ocDays, web: !a.noWeb, webPort: a.webPort || a.port });
 }
 
 main().catch((e) => {

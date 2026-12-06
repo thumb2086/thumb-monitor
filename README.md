@@ -26,9 +26,10 @@ npm install -g thumb-monitor
 ## 使用
 
 ```bash
-minmon                  # 三合一分頁 TUI（Mining / Trading / OC Stats）
+minmon                  # 三合一分頁 TUI（Mining / Trading / OC Stats），同時自動起 Web
 minmon --demo           # 示範模式（不需 GPU / 錢包 / DB）
-minmon --web            # 三合一 Web 面板（預設 http://127.0.0.1:4868）
+minmon --web            # 只開三合一 Web 面板（http://127.0.0.1:4868）
+minmon --no-web         # TUI 但不自動起 Web
 minmon init             # 設定 unMineable API 憑證（存到 ~/.mining-monitor.json 並驗證）
 minmon check-pool       # 測試各地區 stratum 端點、推薦最快的
 ```
@@ -37,7 +38,9 @@ minmon check-pool       # 測試各地區 stratum 端點、推薦最快的
 
 | 選項 | 說明 |
 |---|---|
-| `--web` | 啟動 Web 面板（純 Node） |
+| `--web` | 只啟動 Web 面板（預設 http://127.0.0.1:4868） |
+| `--no-web` | TUI 啟動時不要同時開 Web（預設兩者一起開） |
+| `--web-port <n>` | TUI 內嵌 Web 的連接埠（預設 4868） |
 | `--demo` | 示範資料 |
 | `--interval <秒>` | 更新間隔，預設 10 |
 | `--hl <0x..>` | Hyperliquid 帳戶地址（預設你的 Phantom EVM） |
