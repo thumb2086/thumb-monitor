@@ -7,6 +7,8 @@
  *   minmon            三合一分頁 TUI（Mining / Trading / OC Stats）
  *   minmon --demo     TUI 用示範資料（不需 GPU / 錢包 / DB）
  *   minmon --web      三合一 Web 面板（預設 http://127.0.0.1:4868）
+ *   minmon init       設定 unMineable API 憑證
+ *   minmon check-pool 測試各地區 stratum 端點、挑最快的
  *
  * TUI 底層是 OpenTUI（ESM-only + 原生 FFI），需 Bun；Node 24 無 --experimental-ffi，
  * 所以非 Bun 環境會自動以 bun 重啟自己（偵測不到 bun 才報錯）。--web 純 Node 即可。
@@ -25,17 +27,22 @@ function parseArgs(argv) {
     sol: undefined,
     port: undefined,
     ocDays: 7,
+    command: "run",
+    poolPort: 3333,
     help: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const x = argv[i];
-    if (x === "--web") a.web = true;
+    if (x === "init") a.command = "init";
+    else if (x === "check-pool") a.command = "check-pool";
+    else if (x === "--web") a.web = true;
     else if (x === "--demo") a.demo = true;
     else if (x === "--interval") a.interval = parseInt(argv[++i], 10) || a.interval;
     else if (x === "--hl") a.hl = argv[++i];
     else if (x === "--sol") a.sol = argv[++i];
     else if (x === "--port") a.port = parseInt(argv[++i], 10) || a.port;
     else if (x === "--oc-days") a.ocDays = parseInt(argv[++i], 10) || a.ocDays;
+    else if (x === "--pool-port") a.poolPort = parseInt(argv[++i], 10) || a.poolPort;
     else if (x === "--help" || x === "-h") a.help = true;
   }
   return a;
@@ -48,6 +55,8 @@ Usage:
   minmon                 三合一分頁 TUI（需 Bun，未安裝會自動以 bun 重啟）
   minmon --demo          TUI 示範模式（不需 GPU / 錢包 / DB）
   minmon --web           三合一 Web 面板（純 Node）
+  minmon init           設定 unMineable API 憑證
+  minmon check-pool     測試各地區 stratum 端點、挑最快的
 
 Options:
   --web                  啟動 Web 面板（預設 http://127.0.0.1:4868）
@@ -57,6 +66,7 @@ Options:
   --sol <address>        Solana 錢包地址（預設你的 Phantom）
   --port <n>             Web 連接埠（預設 4868，或 THUMB_MONITOR_PORT）
   --oc-days <1|7|30|-1>  OC Stats 天數，預設 7
+  --pool-port <n>        check-pool 測試的 TCP 埠，預設 3333
   -h, --help             本說明
 
 TUI 鍵盤：←/→ 或 Tab 切分頁 · r 立即重抓 · q 離開
@@ -70,6 +80,16 @@ Web：三區塊 Mining / Trading / OC Stats，定時自動更新
 async function main() {
   const a = parseArgs(process.argv.slice(2));
   if (a.help) return help();
+
+  // --- 純 Node 子指令（不需 Bun）---
+  if (a.command === "init") {
+    const { runInit } = require("../src/mining/setup.cjs");
+    return runInit();
+  }
+  if (a.command === "check-pool") {
+    const { checkPool } = require("../src/mining/checkpool.js");
+    return checkPool({ port: a.poolPort });
+  }
 
   if (a.web) {
     if (a.port) process.env.THUMB_MONITOR_PORT = String(a.port);

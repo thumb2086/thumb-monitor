@@ -29,6 +29,8 @@ npm install -g thumb-monitor
 minmon                  # 三合一分頁 TUI（Mining / Trading / OC Stats）
 minmon --demo           # 示範模式（不需 GPU / 錢包 / DB）
 minmon --web            # 三合一 Web 面板（預設 http://127.0.0.1:4868）
+minmon init             # 設定 unMineable API 憑證（存到 ~/.mining-monitor.json 並驗證）
+minmon check-pool       # 測試各地區 stratum 端點、推薦最快的
 ```
 
 ### 選項
@@ -42,7 +44,13 @@ minmon --web            # 三合一 Web 面板（預設 http://127.0.0.1:4868）
 | `--sol <address>` | Solana 錢包地址（預設你的 Phantom） |
 | `--port <n>` | Web 連接埠（預設 4868，或環境變數 `THUMB_MONITOR_PORT`） |
 | `--oc-days <1\|7\|30\|-1>` | OC Stats 天數，預設 7 |
+| `--pool-port <n>` | `check-pool` 測試的 TCP 埠，預設 3333 |
 | `-h, --help` | 說明 |
+
+### 子指令
+
+- `minmon init`：unMineable 憑證設定精靈。輸入 upk_/usk_ 後存到 `~/.mining-monitor.json`（0600）並立即驗證 DOGE 餘額。
+- `minmon check-pool [--pool-port 3333]`：TCP 測試 unMineable 各地區 PearlPow 端點（default/eu/us/asia），印出最快可達者與對應 `--pool` 參數。
 
 ### TUI 鍵盤
 
