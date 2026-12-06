@@ -1,0 +1,65 @@
+{
+  "name": "thumb-monitor",
+  "version": "1.0.0",
+  "description": "三合一終端機/Web 監控面板：GPU 挖礦 (SRBMiner/unMineable) · 交易 (Hyperliquid/Solana) · opencode 用量統計 (OC Stats)。",
+  "keywords": [
+    "mining",
+    "monitor",
+    "tui",
+    "terminal",
+    "gpu",
+    "nvidia",
+    "srbminer",
+    "unmineable",
+    "hyperliquid",
+    "solana",
+    "trading",
+    "opencode",
+    "dashboard",
+    "opentui",
+    "cli"
+  ],
+  "license": "MIT",
+  "author": "thumb2086",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thumb2086/thumb-monitor.git"
+  },
+  "homepage": "https://github.com/thumb2086/thumb-monitor#readme",
+  "bugs": {
+    "url": "https://github.com/thumb2086/thumb-monitor/issues"
+  },
+  "type": "commonjs",
+  "bin": {
+    "minmon": "bin/thumb-monitor.js",
+    "thumb-monitor": "bin/thumb-monitor.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "web",
+    "docs",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node bin/thumb-monitor.js",
+    "web": "node bin/thumb-monitor.js --web",
+    "demo": "node bin/thumb-monitor.js --demo",
+    "check": "node --check bin/thumb-monitor.js && node --check src/web/server.js && node --check src/mining/data.cjs && node --check src/tui/ocstats-app.cjs && node --check src/ocstats/server.js"
+  },
+  "dependencies": {
+    "@opentui/core": "^0.9.13",
+    "@opentui/react": "^0.9.13",
+    "better-sqlite3": "^13.0.3",
+    "react": "^19.3.1"
+  },
+  "os": [
+    "win32",
+    "linux",
+    "darwin"
+  ]
+}

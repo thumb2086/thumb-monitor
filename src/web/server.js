@@ -1,0 +1,133 @@
+"use strict";
+
+/**
+ * thumb-monitor 統一 Web 伺服器（零框架 http）。
+ *
+ * 路由：
+ *   GET /                     三合一前端（Mining / Trading / OC Stats 三區塊）
+ *   GET /api/mining           挖礦快照（直連資料層）
+ *   GET /api/trading          交易快照（Hyperliquid + Solana）
+ *   GET /api/ocstats?days=N   OC Stats（代理到內嵌 oc-stats 子服務）
+ *   /api/stats /api/report …  直接代理給 oc-stats 子服務（相容原前端）
+ *
+ * 內嵌 oc-stats 子服務以子行程跑（掃描需 worker），本服務只做路由與前端。
+ */
+
+const http = require("http");
+const path = require("path");
+const fs = require("fs");
+const { spawn } = require("node:child_process");
+
+const { fetchMining } = require("../mining/data.cjs");
+
+const PORT = parseInt(process.env.THUMB_MONITOR_PORT || process.env.OC_PORT || "4868", 10);
+const OC_PORT = PORT + 1;
+const HERE = __dirname;
+const OC_DIR = path.join(HERE, "..", "ocstats");
+const INDEX = path.join(HERE, "..", "..", "web", "index.html");
+const STATIC = path.join(HERE, "..", "..", "web");
+
+let ocChild = null;
+
+function startOc() {
+  if (ocChild) return;
+  ocChild = spawn(process.execPath, [path.join(OC_DIR, "server.js")], {
+    env: { ...process.env, OC_PORT: String(OC_PORT) },
+    stdio: "ignore",
+    windowsHide: true,
+  });
+  ocChild.on("error", () => {});
+  ocChild.on("exit", () => {
+    ocChild = null;
+  });
+}
+
+function proxyOc(req, res, u) {
+  const target = `http://127.0.0.1:${OC_PORT}${u}`;
+  const preq = http.request(target, { method: "GET", headers: { "accept-encoding": "identity" } }, (pres) => {
+    res.writeHead(pres.statusCode || 502, pres.headers);
+    pres.pipe(res);
+  });
+  preq.on("error", () => {
+    res.writeHead(502, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ok: false, error: "oc-stats 子服務未就緒" }));
+  });
+  preq.end();
+}
+
+function sendJson(res, data, status = 200) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+  res.end(body);
+}
+
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml" };
+
+function serveStatic(res, file) {
+  fs.readFile(file, (err, data) => {
+    if (err) {
+      res.writeHead(404);
+      res.end("Not Found");
+      return;
+    }
+    res.writeHead(200, { "Content-Type": MIME[path.extname(file)] || "application/octet-stream" });
+    res.end(data);
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  const u = new URL(req.url || "/", `http://127.0.0.1:${PORT}`).pathname;
+
+  if (u === "/" ) return serveStatic(res, INDEX);
+  if (u === "/app.js" || u === "/style.css") return serveStatic(res, path.join(STATIC, u.slice(1)));
+
+  if (u === "/api/mining") {
+    try {
+      const q = new URL(req.url, "http://x").searchParams;
+      const snap = await fetchMining({
+        demo: q.get("demo") === "1",
+        coin: q.get("coin") || undefined,
+        threshold: q.get("threshold") ? parseFloat(q.get("threshold")) : undefined,
+      });
+      return sendJson(res, { ok: true, data: snap });
+    } catch (e) {
+      return sendJson(res, { ok: false, error: e.message }, 500);
+    }
+  }
+
+  if (u === "/api/trading") {
+    try {
+      const q = new URL(req.url, "http://x").searchParams;
+      const mod = await import("../trading/api.mjs");
+      const snap = await mod.fetchAll({ hl: q.get("hl") || undefined, sol: q.get("sol") || undefined });
+      return sendJson(res, { ok: true, data: snap });
+    } catch (e) {
+      return sendJson(res, { ok: false, error: e.message }, 500);
+    }
+  }
+
+  if (u === "/api/ocstats") {
+    const q = new URL(req.url, "http://x").searchParams;
+    return proxyOc(req, res, `/api/stats?days=${q.get("days") || "7"}`);
+  }
+
+  // 其餘 /api/* 直接代理給 oc-stats（相容原 opencode-statboard 前端/工具）
+  if (u.startsWith("/api/")) return proxyOc(req, res, req.url);
+
+  res.writeHead(404);
+  res.end("Not Found");
+});
+
+startOc();
+
+server.listen(PORT, () => {
+  console.log(`thumb-monitor web → http://127.0.0.1:${PORT}  (oc-stats 子服務 :${OC_PORT})`);
+});
+
+function shutdown() {
+  if (ocChild) try { ocChild.kill(); } catch (_) {}
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(1), 3000);
+}
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);

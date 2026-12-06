@@ -1,0 +1,144 @@
+"use strict";
+
+/**
+ * thumb-monitor 統一 TUI 入口（ESM，因 @opentui/* 是 ESM-only）。
+ *
+ * 單一 minmon 指令、頂部分頁：[Mining] [Trading] [OC Stats]。
+ *   - Mining / Trading：直連資料層（fetchMining / fetchAll）。
+ *   - OC Stats：spawn 內嵌 oc-stats 服務，HTTP 取 /api/stats。
+ *
+ * 鍵盤：←/→ 或 Tab 切分頁、q 離開、r 立即重抓。
+ * 需 Bun 的 FFI（Node 24 無 --experimental-ffi）；由 src/index.js 以 bun 重啟後叫起。
+ */
+
+import { createCliRenderer } from "@opentui/core";
+import { createRoot, useKeyboard } from "@opentui/react";
+import React, { useEffect, useRef, useState, useCallback } from "react";
+import { createRequire } from "node:module";
+
+import { fetchAll } from "../trading/api.mjs";
+import { fetchStats, stopServer } from "../ocstats/client.mjs";
+import { App as MiningApp, h } from "../mining/app.cjs";
+import { App as TradingApp } from "../trading/app.cjs";
+import { App as OcApp } from "./ocstats-app.cjs";
+
+const require = createRequire(import.meta.url);
+const { fetchMining } = require("../mining/data.cjs");
+
+const C = {
+  bg: "#0b0e14",
+  panel: "#11151f",
+  border: "#1f2633",
+  text: "#cdd6e0",
+  dim: "#6b7686",
+  green: "#4ade80",
+  cyan: "#38bdf8",
+  yellow: "#fbbf24",
+};
+
+const TABS = ["Mining", "Trading", "OC Stats"];
+
+function TabBar({ active }) {
+  return h(
+    "box",
+    { style: { flexDirection: "row", backgroundColor: C.panel, paddingLeft: 1 } },
+    ...TABS.map((t, i) =>
+      h(
+        "box",
+        {
+          key: t,
+          style: {
+            paddingLeft: 2,
+            paddingRight: 2,
+            backgroundColor: i === active ? C.cyan : C.panel,
+          },
+        },
+        h("text", { fg: i === active ? C.bg : C.dim }, `[${t}]`)
+      )
+    )
+  );
+}
+
+function Root({ opts, registerRefresh }) {
+  const [tab, setTab] = useState(0);
+  const [data, setData] = useState({ mining: null, trading: null, oc: null });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const busy = useRef(false);
+
+  const refresh = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setLoading(true);
+    setError(null);
+    try {
+      if (tab === 0) {
+        const m = await fetchMining(opts);
+        setData((d) => ({ ...d, mining: m }));
+      } else if (tab === 1) {
+        const t = await fetchAll({ hl: opts.hl, sol: opts.sol });
+        setData((d) => ({ ...d, trading: t }));
+      } else {
+        const o = await fetchStats(opts.ocDays || 7);
+        setData((d) => ({ ...d, oc: o }));
+      }
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+      busy.current = false;
+    }
+  }, [tab, opts]);
+
+  useEffect(() => {
+    registerRefresh(refresh);
+    refresh();
+  }, [refresh, registerRefresh]);
+
+  let panel;
+  if (tab === 0) panel = h(MiningApp, { data: data.mining, interval: opts.interval, loading, error });
+  else if (tab === 1) panel = h(TradingApp, { data: data.trading, interval: opts.interval, loading, error });
+  else panel = h(OcApp, { data: data.oc, days: opts.ocDays || 7, interval: opts.interval, loading, error });
+
+  return h(
+    "box",
+    { style: { flexGrow: 1, flexDirection: "column", backgroundColor: C.bg } },
+    h(TabBar, { active: tab }),
+    panel
+  );
+}
+
+export async function runUnified(opts = {}) {
+  const renderer = await createCliRenderer({ exitOnCtrlC: true, backgroundColor: C.bg });
+  let refreshRef = null;
+  const registerRefresh = useCallback((fn) => {
+    refreshRef = fn;
+  }, []);
+
+  function Frame() {
+    useKeyboard((key) => {
+      const n = (key.name || "").toLowerCase();
+      if (n === "q" || (key.ctrl && n === "c")) {
+        stopServer();
+        renderer.destroy();
+      } else if (n === "r") {
+        if (refreshRef) refreshRef();
+      } else if (n === "tab" || n === "right") {
+        setTab((t) => (t + 1) % TABS.length);
+      } else if (n === "left") {
+        setTab((t) => (t + TABS.length - 1) % TABS.length);
+      }
+    });
+    return h(Root, { opts, registerRefresh });
+  }
+
+  const root = createRoot(renderer);
+  root.render(h(Frame));
+
+  return new Promise((resolve) => {
+    process.on("exit", () => {
+      stopServer();
+      resolve();
+    });
+  });
+}

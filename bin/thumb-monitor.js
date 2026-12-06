@@ -1,0 +1,103 @@
+#!/usr/bin/env node
+"use strict";
+
+/**
+ * thumb-monitor 統一入口（minmon）。
+ *
+ *   minmon            三合一分頁 TUI（Mining / Trading / OC Stats）
+ *   minmon --demo     TUI 用示範資料（不需 GPU / 錢包 / DB）
+ *   minmon --web      三合一 Web 面板（預設 http://127.0.0.1:4868）
+ *
+ * TUI 底層是 OpenTUI（ESM-only + 原生 FFI），需 Bun；Node 24 無 --experimental-ffi，
+ * 所以非 Bun 環境會自動以 bun 重啟自己（偵測不到 bun 才報錯）。--web 純 Node 即可。
+ *
+ * 選項：--interval <秒> --hl <0x..> --sol <addr> --port <n> --oc-days <1|7|30|-1>
+ */
+
+const { spawnSync } = require("child_process");
+
+function parseArgs(argv) {
+  const a = {
+    web: false,
+    demo: false,
+    interval: 10,
+    hl: undefined,
+    sol: undefined,
+    port: undefined,
+    ocDays: 7,
+    help: false,
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const x = argv[i];
+    if (x === "--web") a.web = true;
+    else if (x === "--demo") a.demo = true;
+    else if (x === "--interval") a.interval = parseInt(argv[++i], 10) || a.interval;
+    else if (x === "--hl") a.hl = argv[++i];
+    else if (x === "--sol") a.sol = argv[++i];
+    else if (x === "--port") a.port = parseInt(argv[++i], 10) || a.port;
+    else if (x === "--oc-days") a.ocDays = parseInt(argv[++i], 10) || a.ocDays;
+    else if (x === "--help" || x === "-h") a.help = true;
+  }
+  return a;
+}
+
+function help() {
+  console.log(`thumb-monitor (minmon) — 三合一監控：Mining · Trading · OC Stats
+
+Usage:
+  minmon                 三合一分頁 TUI（需 Bun，未安裝會自動以 bun 重啟）
+  minmon --demo          TUI 示範模式（不需 GPU / 錢包 / DB）
+  minmon --web           三合一 Web 面板（純 Node）
+
+Options:
+  --web                  啟動 Web 面板（預設 http://127.0.0.1:4868）
+  --demo                 示範資料
+  --interval <秒>        更新間隔，預設 10
+  --hl <0x..>            Hyperliquid 帳戶地址（預設你的 Phantom EVM）
+  --sol <address>        Solana 錢包地址（預設你的 Phantom）
+  --port <n>             Web 連接埠（預設 4868，或 THUMB_MONITOR_PORT）
+  --oc-days <1|7|30|-1>  OC Stats 天數，預設 7
+  -h, --help             本說明
+
+TUI 鍵盤：←/→ 或 Tab 切分頁 · r 立即重抓 · q 離開
+Web：三區塊 Mining / Trading / OC Stats，定時自動更新
+
+資料源：GPU/miner 本機 API · unMineable · Hyperliquid 公開 API · Solana RPC · opencode.db
+唯讀監控，不持私鑰、不下單。
+`);
+}
+
+async function main() {
+  const a = parseArgs(process.argv.slice(2));
+  if (a.help) return help();
+
+  if (a.web) {
+    if (a.port) process.env.THUMB_MONITOR_PORT = String(a.port);
+    require("../src/web/server.js");
+    return;
+  }
+
+  // --- TUI：需 Bun 的 FFI ---
+  const isBun = typeof Bun !== "undefined";
+  if (!isBun) {
+    const bunPath = process.platform === "win32" ? "bun.exe" : "bun";
+    const probe = spawnSync(bunPath, ["--version"], { stdio: "ignore" });
+    if (probe.status === 0) {
+      const entry = __filename;
+      const fwd = process.argv.slice(2);
+      const r = spawnSync(bunPath, [entry, ...fwd], { stdio: "inherit", shell: process.platform === "win32" });
+      process.exit(r.status == null ? 1 : r.status);
+    }
+    console.error("分頁 TUI 需要 Bun（OpenTUI 原生 FFI）。請先安裝：winget install Oven-sh.Bun  (或 https://bun.sh)");
+    console.error("或改用 Web 面板（純 Node）：minmon --web");
+    process.exit(1);
+  }
+
+  const { runUnified } = await import("../src/tui/index.mjs");
+  await runUnified({ demo: a.demo, interval: a.interval, hl: a.hl, sol: a.sol, ocDays: a.ocDays });
+}
+
+main().catch((e) => {
+  console.error(e && e.stack ? e.stack : e);
+  process.exit(1);
+});

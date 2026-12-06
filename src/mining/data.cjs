@@ -1,0 +1,203 @@
+"use strict";
+
+/**
+ * 挖礦資料聚合層（供分頁式 OpenTUI 用）。
+ *
+ * 重用既有的 gpu.js / miner.js / pool.js（CommonJS），把一次更新所需的
+ * GPU、miner、Pearl 網路、unMineable 池/資產/事件抓齊，回一個正規化快照。
+ * 純讀，不持私鑰做寫入動作。
+ */
+
+const { queryGpus } = require("./gpu.js");
+const { querySrbmizerStats, queryXmrigStats } = require("./miner.js");
+const {
+  loadCredentials,
+  getCoinStats,
+  getWorkers,
+  getEvents,
+  getAssets,
+  getPearlStatus,
+} = require("./pool.js");
+
+function demoGpu() {
+  const t = Date.now() / 1000;
+  return [
+    {
+      index: 0,
+      name: "NVIDIA GeForce RTX 3060 Ti",
+      tempC: 72 + Math.sin(t / 30) * 1.5,
+      powerW: 223 + Math.sin(t / 17) * 4,
+      powerLimitW: 240,
+      coreClockMhz: 1890,
+      memClockMhz: 9251,
+      fanPercent: 81,
+      utilization: 100,
+      memUsedMiB: 1400,
+      memTotalMiB: 8192,
+      memTempC: null,
+    },
+    {
+      index: 1,
+      name: "NVIDIA GeForce GTX 1660 Ti",
+      tempC: 61 + Math.sin(t / 25) * 1.2,
+      powerW: 55 + Math.sin(t / 13) * 2,
+      powerLimitW: 120,
+      coreClockMhz: 1400,
+      memClockMhz: 6000,
+      fanPercent: 60,
+      utilization: 100,
+      memUsedMiB: 900,
+      memTotalMiB: 6144,
+      memTempC: null,
+    },
+  ];
+}
+
+function demoMiner(coin) {
+  const t = Date.now() / 1000;
+  return {
+    source: "demo",
+    rigName: "demo-rig",
+    version: "3.8.0",
+    algorithm: "pearlhash",
+    difficulty: 4194304,
+    accepted: Math.floor(t / 45),
+    rejected: 0,
+    avgFindTime: 42,
+    hashrate1m: (66.8 + Math.sin(t / 20) * 1.2) * 1e12,
+    hashrate15m: 66.5e12,
+    hashrate1h: 66.3e12,
+    latency: 12,
+    poolUptimeSec: t % 86400,
+    perGpuHashrateHs: { gpu1: 41.2e12, gpu2: 25.6e12 },
+  };
+}
+
+/**
+ * 抓一次挖礦快照。
+ * @param {object} opts
+ * @param {boolean} opts.demo
+ * @param {string} opts.coin
+ * @param {number} opts.threshold
+ * @param {number} opts.srbminerPort
+ * @param {number} opts.xmrigPort
+ * @param {string} [opts.apiKey]
+ * @param {string} [opts.apiSecret]
+ * @returns {Promise<object>} 正規化快照
+ */
+async function fetchMining(opts = {}) {
+  const {
+    demo = false,
+    coin = "DOGE",
+    threshold = 30,
+    srbminerPort = 60130,
+    xmrigPort = 60070,
+    apiKey,
+    apiSecret,
+  } = opts;
+
+  const creds = demo ? null : loadCredentials({ apiKey, apiSecret });
+
+  // --- GPU ---
+  const gpus = demo ? demoGpu() : await queryGpus();
+
+  // --- Miner ---
+  let miner = null;
+  if (demo) {
+    miner = demoMiner(coin);
+  } else {
+    miner = await querySrbmizerStats({ port: srbminerPort });
+    if (!miner) miner = await queryXmrigStats({ port: xmrigPort });
+  }
+
+  // 把 per-GPU 算力對到 nvidia-smi 的 GPU 序列
+  let gpuRows;
+  if (miner && miner.perGpuHashrateHs && Object.keys(miner.perGpuHashrateHs).length > 0) {
+    const keys = Object.keys(miner.perGpuHashrateHs).sort(
+      (a, b) => parseInt(a.replace(/\D/g, ""), 10) - parseInt(b.replace(/\D/g, ""), 10)
+    );
+    gpuRows = gpus.map((g, i) => {
+      const k = keys[i];
+      const hs = k != null ? miner.perGpuHashrateHs[k] : null;
+      return { ...g, hashrateTh: hs != null ? hs / 1e12 : null };
+    });
+  } else if (miner && miner.hashrate1m) {
+    const per = miner.hashrate1m / 1e12 / Math.max(gpus.length, 1);
+    gpuRows = gpus.map((g) => ({ ...g, hashrateTh: per }));
+  } else {
+    gpuRows = gpus.map((g) => ({ ...g, hashrateTh: null }));
+  }
+
+  // --- Pearl 網路 ---
+  const pearl = demo
+    ? {
+        blockHeight: 137839 + Math.floor((Date.now() % 3600000) / 120000),
+        difficulty: 51798493 + Math.random() * 1000,
+        lastBlockTime: new Date().toISOString(),
+        inSync: true,
+      }
+    : await getPearlStatus();
+
+  // --- 池 / 資產 / 事件 ---
+  let pool = {};
+  let events = null;
+  let assets = null;
+  if (demo) {
+    pool = {
+      balance: 24.28 + (Date.now() % 1000000) / 100000000,
+      threshold,
+      rewarded24h: 11.67,
+      rewarded7d: 23.8,
+      paid: 0,
+    };
+    assets = [
+      { coin, amount: "24.2804", reward_ratio: "0.9", is_active: true, min_withdrawal_threshold: threshold },
+      { coin: "LTC", amount: "0.0004", reward_ratio: "0.1", is_active: true, min_withdrawal_threshold: 0.00075 },
+      { coin: "USDT", amount: "0.2438", reward_ratio: "0", is_active: true, min_withdrawal_threshold: 1.5 },
+    ];
+    events = {
+      events: [
+        { type: "reward", timestamp: Math.floor((Date.now() - 5 * 60 * 1000) / 1000), amount: 0.04654432, coin },
+        { type: "reward", timestamp: Math.floor((Date.now() - 10 * 60 * 1000) / 1000), amount: 0.04623057, coin },
+      ],
+    };
+  } else if (creds) {
+    const [stats, workers, ev, as] = await Promise.all([
+      getCoinStats(creds, coin).catch(() => null),
+      getWorkers(creds, "page=1").catch(() => null),
+      getEvents(creds, 1).catch(() => null),
+      getAssets(creds).catch(() => null),
+    ]);
+    if (stats) {
+      pool = {
+        balance: parseFloat(stats.balance || "0"),
+        threshold,
+        rewarded24h: parseFloat(stats.rewarded?.past_24h || "0"),
+        rewarded7d: parseFloat(stats.rewarded?.past_7d || "0"),
+        paid: parseFloat(stats.paid || "0"),
+      };
+    }
+    events = ev;
+    assets = as;
+    if (workers && Array.isArray(workers.workers)) {
+      pool.workersOnline = workers.workers.filter((w) => w.online).length;
+      pool.workersTotal = workers.workers.length;
+    }
+  }
+
+  return {
+    gpuRows,
+    miner,
+    pearl,
+    pool,
+    events,
+    assets,
+    coin,
+    threshold,
+    hasCreds: !!creds,
+    credsSource: creds ? creds.source : null,
+    at: Date.now(),
+  };
+}
+
+module.exports = { fetchMining };
