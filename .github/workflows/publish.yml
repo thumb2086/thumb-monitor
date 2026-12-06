@@ -1,0 +1,32 @@
+# npm trusted publishing (OIDC) — 不需任何 token。
+# 需先設定：npmjs.com → thumb-monitor → Settings → Trusted Publisher →
+#   GitHub Actions: org `thumb2086`, repo `thumb-monitor`,
+#   workflow filename `publish.yml`, 無 environment,
+#   Allowed actions: 勾選允許 `npm publish`（不只是 stage）。
+name: Publish Package
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  id-token: write   # OIDC token 交換給 npm 用
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false # release 建置不用快取
+      - run: npm ci
+      - run: npm run check
+      # tag 與 package.json 版本不一致就失敗，確保 tag 永遠對應實際發佈內容
+      - run: node -e "const v=require('./package.json').version; const t=process.env.GITHUB_REF_NAME; if (t !== 'v'+v) { console.error('tag '+t+' != package.json v'+v); process.exit(1); }"
+      # npm >= 11.5.1 自動 OIDC 驗證；公開 repo 自動產生 provenance，不需 token、不需 --provenance
+      - run: npm publish --access public
