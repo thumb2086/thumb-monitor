@@ -116,7 +116,7 @@ function Row({ label, value, valueFg, labelFg = C.dim }) {
   );
 }
 
-function App({ data, interval, loading, error, width = 100, sbRef }) {
+function App({ data, interval, loading, error, width = 100, height = 40, sbRef }) {
   const hyper = data?.hyper || {};
   const sol = data?.solana || {};
   const stats = hyper.stats || {};
@@ -132,6 +132,9 @@ function App({ data, interval, loading, error, width = 100, sbRef }) {
   // 面板可用寬度：多欄列一律改單一 text 定寬排版（不用 flex space-between，否則每列內容寬不同、欄位左右漂移）；
   // 寬度依終端寬度封頂，wrapMode none 保底防換行錯位。halfW 為左右並排面板的可用寬度。
   const innerW = Math.max(24, (Number(width) || 100) - 6);
+  // scrollbox 必須給明確高度（終端高扣掉分頁列/標題列/頁尾列）：只靠 flexGrow 時內容超高會讓 scrollbox
+  // 長超過分配高度，整欄被上推、分頁標籤被擠出畫面（1.3.0 實測重現）。
+  const sbH = Math.max(1, (Number(height) || 40) - 3);
   const halfW = Math.max(24, Math.floor((Number(width) || 100) / 2) - 6);
 
   return h(
@@ -154,7 +157,7 @@ function App({ data, interval, loading, error, width = 100, sbRef }) {
     // 超出終端高度時用 PgDn/PgUp 或 j/k 捲動整頁（不再只顯示前 8 筆、底部被裁）
     h(
       "scrollbox",
-      { ref: scrRef, style: { flexGrow: 1, flexShrink: 1 }, verticalScrollbarOptions: { showArrows: false } },
+      { ref: scrRef, style: { height: sbH, flexShrink: 0 }, verticalScrollbarOptions: { showArrows: false } },
       h("box", { style: { flexDirection: "column", flexGrow: 1, flexShrink: 0 } },
 
     // 帳戶總覽（單欄 label:值：左右兩欄無間隔時左欄的值會與右欄標籤黏在一起，改單欄避免碰撞）
@@ -219,7 +222,9 @@ function App({ data, interval, loading, error, width = 100, sbRef }) {
           h(Row, { label: "手續費", value: usd(-(stats.fees || 0)), valueFg: C.red }),
           h(Row, { label: "Builder", value: usd(-(stats.builder || 0)), valueFg: C.red }),
           h(Row, { label: "淨損益", value: usd(stats.net), valueFg: pnlColor(stats.net) }),
-          h(Row, { label: "爆倉次數", value: String(stats.liquidations ?? 0), valueFg: (stats.liquidations || 0) > 0 ? C.red : C.text })
+          h(Row, { label: "爆倉次數", value: String(stats.liquidations ?? 0), valueFg: (stats.liquidations || 0) > 0 ? C.red : C.text }),
+          h(Row, { label: "成交量", value: `$${(stats.volume || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` }),
+          h(Row, { label: "最大回撤", value: `-$${(stats.maxDrawdown || 0).toFixed(2)}`, valueFg: (stats.maxDrawdown || 0) > 0 ? C.red : C.text })
         )
       ),
       h(

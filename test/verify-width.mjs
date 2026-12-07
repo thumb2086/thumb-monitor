@@ -91,7 +91,7 @@ function lineWith(frame, needle) {
 }
 
 async function snap(App, props, label) {
-  const s = await testRender(h(App, props), { width: props.width, height: 100 });
+  const s = await testRender(h(App, { height: 100, ...props }), { width: props.width, height: 100 });
   try {
     await new Promise((r) => setTimeout(r, 800));
     await s.renderOnce();
@@ -107,13 +107,19 @@ for (const w of [80, 56]) {
   check(`mining@${w} GPU 列單行（算力與 util 同行）`, gpu.includes("TH/s") && gpu.includes("util"));
   const usdt = lineWith(mf, "USDT");
   check(`mining@${w} 資產列單行（幣別與餘額同行）`, usdt.includes("餘額"));
+  check(`mining@${w} 獎勵事件面板存在`, mf.includes("獎勵事件"));
+  check(`mining@${w} 算力曲線列存在`, mf.includes("算力曲線"));
   if (w === 80) console.log("----- mining@80 -----\n" + mf.split("\n").filter((l) => l.trim()).slice(0, 26).join("\n"));
 
   const of = await snap(OcApp, { data: ocData, days: 7, interval: 10, loading: false, error: null, width: w }, `OC@${w}`);
   const model = lineWith(of, "nemotron");
   check(`oc@${w} 模型列單行（名稱與花費同行）`, model.includes("訊息") && model.includes("$284.0822"));
-  const trend = lineWith(of, "█");
-  check(`oc@${w} 趨勢列單行（長條與會話數同行）`, trend.includes("會話"));
+  const trend = lineWith(of, "會話");
+  check(`oc@${w} 趨勢列單行（長條與會話數同行）`, trend.includes("█"));
+  const tokbar = lineWith(of, "總 ");
+  check(`oc@${w} Token 堆疊條（長條與總量同行）`, tokbar.includes("█"));
+  const spark = lineWith(of, "sessions ");
+  check(`oc@${w} 趨勢 sparkline（sessions 列含塊字符）`, /[▁▂▃▄▅▆▇█]/.test(spark));
   if (w === 80) console.log("----- oc@80 -----\n" + of.split("\n").filter((l) => l.trim()).slice(0, 30).join("\n"));
 }
 

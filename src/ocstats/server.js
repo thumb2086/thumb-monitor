@@ -641,6 +641,8 @@ function periodStartsFor(now) {
     1: periodStartMs(1, now),
     7: periodStartMs(7, now),
     30: periodStartMs(30, now),
+    // trailing-30 slice：給 /api/stats 的 30d 視窗用（與 trend 圖同窗，不是月至今）
+    '30t': periodStartMs(1, now) - 29 * 86400000,
     '-1': 0,
   };
 }
@@ -928,14 +930,19 @@ function settleBundle(now, msg) {
 // Pure tool-count scan (no cache side effects) so the worker can run it.
 function scanToolCounts(startMs) {
   getDb(); // detectSchema must run before schema.embeddedTools is read
-  const timeFilterPart = startMs ? `AND p.time_updated >= ${startMs}` : '';
-  const toolRows = schema.embeddedTools
-    ? dbQuery(`SELECT COALESCE(json_extract(je.value, '$.tool'), json_extract(je.value, '$.name')) AS tool FROM session_message sm, json_each(json_extract(sm.data, '$.content')) je WHERE json_extract(je.value, '$.type') = 'tool' ${startMs ? `AND sm.time_updated >= ${startMs}` : ''}
-        UNION ALL
-        SELECT json_extract(p.data, '$.tool') AS tool FROM part p WHERE json_extract(p.data, '$.type') = 'tool' AND p.message_id NOT IN (SELECT id FROM session_message) ${startMs ? `AND p.time_updated >= ${startMs}` : ''};`) || []
-    : dbQuery(`SELECT json_extract(p.data, '$.tool') AS tool FROM part p WHERE json_extract(p.data, '$.type') = 'tool' ${timeFilterPart};`) || [];
+  const rows = [];
+  const push = (rs) => { if (rs) for (const r of rs) rows.push(r); };
+  if (schema.embeddedTools) {
+    // 遷移後的舊訊息：工具部件嵌在 session_message.data.content
+    push(dbQuery(`SELECT COALESCE(json_extract(je.value, '$.tool'), json_extract(je.value, '$.name')) AS tool FROM session_message sm, json_each(json_extract(sm.data, '$.content')) je WHERE json_extract(je.value, '$.type') = 'tool' ${startMs ? `AND sm.time_created >= ${startMs}` : ''};`));
+    push(dbQuery(`SELECT json_extract(p.data, '$.tool') AS tool FROM part p WHERE json_extract(p.data, '$.type') = 'tool' AND p.message_id NOT IN (SELECT id FROM session_message) ${startMs ? `AND p.time_updated >= ${startMs}` : ''};`));
+    // V2 原生新訊息：session_message.content 為空，工具部件在 session_part（type='tool'，名稱在 data.name），與舊資料零重疊
+    push(dbQuery(`SELECT json_extract(data, '$.name') AS tool FROM session_part WHERE type = 'tool'${startMs ? ` AND time_updated >= ${startMs}` : ''};`));
+  } else {
+    push(dbQuery(`SELECT json_extract(p.data, '$.tool') AS tool FROM part p WHERE json_extract(p.data, '$.type') = 'tool' ${startMs ? `AND p.time_updated >= ${startMs}` : ''};`));
+  }
   const counts = {};
-  for (const row of toolRows) {
+  for (const row of rows) {
     if (row.tool) counts[row.tool] = (counts[row.tool] || 0) + 1;
   }
   return counts;
@@ -1059,6 +1066,121 @@ function getStatsFromDb(days) {
     cost: {
       total: T.cost,
       avgDay: avgDayCost,
+      avgTokensSession: Math.round(avgTokens),
+      medianTokensSession: Math.round(medianTokens),
+      input: Math.round(T.input),
+      output: Math.round(T.output),
+      reasoning: Math.round(T.reasoning),
+      cacheRead: Math.round(T.cacheRead),
+      cacheWrite: Math.round(T.cacheWrite),
+      marketTotal, savedTotal, priceAsOf,
+      unpricedRows, unpricedTokens, proxyMarket,
+      proxyShare: marketTotal > 0 ? Math.round((proxyMarket / marketTotal) * 1000) / 10 : null,
+    },
+    tools,
+    models,
+  };
+}
+
+
+// ---- 依週期視窗的統計（/api/stats?days=N 用）--------------------------------
+// overview/cost/tools/models 全部按最後 N 個本地日計算（與 trend 圖同窗），
+// 不再回全期快取讓使用者以為週期切換沒反應。模型分桶取 bundle 的 period slice
+// （1/7 與 trailing-30）；slice 尚未建好（舊 bundle 快取）時退回全期模型。
+const windowStatsCache = new Map();
+function getWindowedStats(days) {
+  if (!attrAllCache) return null;
+  const attr = getAttrAll();
+  if (!attr || !attr.perDay) return null;
+  const now = Date.now();
+  const d0 = new Date(now);
+  d0.setHours(0, 0, 0, 0);
+  const startMs = +d0 - (days - 1) * 86400000;
+  const sessSet = new Set();
+  let messages = 0;
+  let winDays = 0;
+  const T = { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
+  for (const k of Object.keys(attr.perDay)) {
+    const D = attr.perDay[k];
+    if (!D || !D.date || +D.date < startMs) continue;
+    if (D.date.getFullYear() < 2020) continue;
+    winDays++;
+    messages += D.messages || 0;
+    T.input += D.input || 0;
+    T.output += D.output || 0;
+    T.reasoning += D.reasoning || 0;
+    T.cacheRead += D.cacheRead || 0;
+    T.cacheWrite += D.cacheWrite || 0;
+    T.cost += D.cost || 0;
+    if (D.sessions) for (const s of D.sessions) sessSet.add(s);
+  }
+  const sessions = sessSet.size;
+  const toolCounts = toolCountsFor(now, startMs);
+  const totalToolUse = Object.values(toolCounts).reduce((s, v) => s + v, 0) || 1;
+  const tools = Object.entries(toolCounts)
+    .map(([name, count]) => ({ name, count, pct: Math.round((count / totalToolUse) * 1000) / 10 }))
+    .sort((a, b) => b.count - a.count);
+  const scopeKey = days === 30 ? '30t' : String(days);
+  const sliceStart = attr.byPeriodStart ? attr.byPeriodStart[scopeKey] : null;
+  const sl = sliceStart != null && attr.periods ? attr.periods.get(sliceStart) : null;
+  const modelSrc = sl && sl.perModelPeriod && Object.keys(sl.perModelPeriod).length ? sl.perModelPeriod : attr.perModel;
+  const models = Object.entries(modelSrc)
+    .map(([name, m]) => ({
+      name,
+      messages: m.messages,
+      input: Math.round(m.input),
+      output: Math.round(m.output),
+      reasoning: Math.round(m.reasoning),
+      cacheRead: Math.round(m.cacheRead),
+      cacheWrite: Math.round(m.cacheWrite),
+      cost: m.cost,
+      speed: m.speedMs > 0 ? Math.round((m.speedOut / (m.speedMs / 1000)) * 10) / 10 : null,
+    }))
+    .sort((a, b) => b.cost - a.cost);
+  let marketTotal = null, savedTotal = null, priceAsOf = null;
+  let unpricedRows = 0, unpricedTokens = 0, proxyMarket = 0;
+  {
+    const info = pricing.catalogInfo();
+    if (info.ok) {
+      priceAsOf = new Date(info.mtimeMs).toISOString();
+      marketTotal = 0;
+      savedTotal = 0;
+      for (const [name, m] of Object.entries(modelSrc)) {
+        const { provider, model } = splitModelName(name);
+        const tok = { input: m.input, output: m.output, reasoning: m.reasoning, cacheRead: m.cacheRead, cost: m.cost };
+        const mk = marketOf(tok, provider, model);
+        if (!mk.priced) {
+          unpricedRows++;
+          unpricedTokens += tok.input + tok.output + tok.reasoning + tok.cacheRead;
+          continue;
+        }
+        marketTotal += mk.market;
+        savedTotal += mk.saved;
+        if (mk.kind === 'proxy' || mk.kind === 'openrouter') proxyMarket += mk.market;
+      }
+      marketTotal = Math.round(marketTotal * 10000) / 10000;
+      savedTotal = Math.round(savedTotal * 10000) / 10000;
+      proxyMarket = Math.round(proxyMarket * 10000) / 10000;
+    }
+  }
+  let medianTokens = 0;
+  const medianOf = (src) => {
+    if (!src) return;
+    const vals = Object.values(src)
+      .filter((s) => s.input > 0 || s.output > 0 || s.reasoning > 0)
+      .map((s) => s.input + s.output + s.reasoning)
+      .filter(Number.isFinite);
+    if (vals.length) medianTokens = computeMedian(vals);
+  };
+  if (sl) medianOf(sl.perSessionPeriod);
+  if (!medianTokens) medianOf(attr.perSession);
+  const avgTokens = sessions > 0 ? (T.input + T.output + T.reasoning) / sessions : 0;
+  return {
+    ok: true,
+    overview: { sessions, messages, days: winDays || 1 },
+    cost: {
+      total: T.cost,
+      avgDay: days > 0 ? T.cost / days : 0,
       avgTokensSession: Math.round(avgTokens),
       medianTokensSession: Math.round(medianTokens),
       input: Math.round(T.input),
@@ -1480,13 +1602,32 @@ const server = http.createServer(async (req, res) => {
   if (u === '/api/stats') {
     const days = normalizeScope(url.searchParams.get('days') || DEFAULT_SCOPE);
     const r = refreshTrend(days);
+    // 依週期視窗：overview/cost/tools/models 跟 trend 同窗（all 才用全期快取）
+    let data = state.data;
+    let modelsTop = state.models;
+    if (state.data && days !== -1 && days > 0) {
+      const hit = windowStatsCache.get(days);
+      if (hit && Date.now() - hit.at < 60000) {
+        data = hit.val;
+        modelsTop = hit.val.models;
+      } else {
+        try {
+          const w = getWindowedStats(days);
+          if (w) {
+            windowStatsCache.set(days, { at: Date.now(), val: w });
+            data = w;
+            modelsTop = w.models;
+          }
+        } catch (e) { /* 視窗計算失敗時退回全期資料 */ }
+      }
+    }
     respond({
       ok: !!state.data,
       loading: state.loading,
       error: state.error,
       generatedAt: state.updatedAt,
-      data: state.data,
-      models: state.models,
+      data,
+      models: modelsTop,
       trend: r.trend,
       trendReady: !!r.trend,
     });

@@ -105,7 +105,7 @@ export async function fetchHyperliquid(user = DEFAULT_HL) {
 /** 依成交逐筆聚合：勝率、已實現、手續費、各標的分帳。 */
 function summarizeFills(fills) {
   if (!Array.isArray(fills) || fills.length === 0) {
-    return { trades: 0, wins: 0, losses: 0, winRate: 0, realized: 0, fees: 0, builder: 0, net: 0, liquidations: 0, byCoin: {} };
+    return { trades: 0, wins: 0, losses: 0, winRate: 0, realized: 0, fees: 0, builder: 0, net: 0, liquidations: 0, volume: 0, maxDrawdown: 0, byCoin: {} };
   }
   let realized = 0;
   let fees = 0;
@@ -113,6 +113,7 @@ function summarizeFills(fills) {
   let wins = 0;
   let losses = 0;
   let liquidations = 0;
+  let volume = 0;
   const byCoin = {};
 
   for (const f of fills) {
@@ -121,6 +122,7 @@ function summarizeFills(fills) {
     const isLiq = f.liquidation != null;
     fees += fee;
     builder += parseFloat(f.builderFee || "0");
+    volume += Math.abs(parseFloat(f.px || "0") * parseFloat(f.sz || "0"));
     realized += closed;
     if (isLiq) liquidations++;
 
@@ -136,6 +138,16 @@ function summarizeFills(fills) {
     byCoin[c].fills += 1;
   }
 
+  // 最大回撤：依時間順序累積淨損益（已實現 − 手續費 − builder），取峰到谷的最大跌幅（金額，美元）
+  const chronological = [...fills].sort((a, b) => (a.time || 0) - (b.time || 0));
+  let cum = 0;
+  let peak = 0;
+  let maxDrawdown = 0;
+  for (const f of chronological) {
+    cum += parseFloat(f.closedPnl || "0") - parseFloat(f.fee || "0") - parseFloat(f.builderFee || "0");
+    if (cum > peak) peak = cum;
+    if (peak - cum > maxDrawdown) maxDrawdown = peak - cum;
+  }
   const closes = wins + losses;
   return {
     trades: fills.length,
@@ -147,6 +159,8 @@ function summarizeFills(fills) {
     builder,
     net: realized - fees - builder,
     liquidations,
+    volume,
+    maxDrawdown,
     byCoin: Object.values(byCoin).sort((a, b) => b.realized - a.realized),
   };
 }

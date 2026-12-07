@@ -86,6 +86,19 @@ function demoMiner(coin) {
  * @param {string} [opts.apiSecret]
  * @returns {Promise<object>} 正規化快照
  */
+// 算力歷史（程序內累積）：每次 fetchMining 成功記一筆 1m 算力，給 TUI sparkline 與 Web 曲線圖用。
+// 上限 120 筆（約 20 分鐘 @10s 間隔），舊資料自動淘汰。
+const liveHashHistory = [];
+function demoHashHistory(baseHs) {
+  const now = Date.now();
+  const pts = [];
+  for (let i = 59; i >= 0; i--) {
+    const w = 0.86 + 0.1 * Math.sin(i / 5.3) + 0.05 * Math.sin(i / 1.7);
+    pts.push({ t: now - i * 10000, h: Math.round(baseHs * w) });
+  }
+  pts.push({ t: now, h: baseHs });
+  return pts;
+}
 async function fetchMining(opts = {}) {
   const {
     demo = false,
@@ -242,6 +255,18 @@ async function fetchMining(opts = {}) {
     gpuRows = gpus.map((g) => ({ ...g, hashrateTh: null }));
   }
 
+  // 算力歷史：正式模式把這次 1m 算力記入程序內緩衝；demo 模式直接合成一條曲線
+  let hashHistory;
+  if (demo) {
+    hashHistory = demoHashHistory(miner && miner.hashrate1m ? miner.hashrate1m : 6e13);
+  } else {
+    if (miner && miner.hashrate1m) {
+      liveHashHistory.push({ t: Date.now(), h: miner.hashrate1m });
+      if (liveHashHistory.length > 120) liveHashHistory.shift();
+    }
+    hashHistory = [...liveHashHistory];
+  }
+
   return {
     gpuRows,
     miner,
@@ -253,6 +278,7 @@ async function fetchMining(opts = {}) {
     threshold,
     hasCreds: !!creds,
     credsSource: creds ? creds.source : null,
+    hashHistory,
     at: Date.now(),
   };
 }

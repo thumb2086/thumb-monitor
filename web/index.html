@@ -194,6 +194,13 @@
     .stage{padding:14px 14px 48px}
   }
   @media (prefers-reduced-motion:reduce){*{animation:none!important; transition:none!important}}
+.tokbar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--border-soft)}
+.tokbar i{display:block;height:100%}
+.minibar{display:block;height:4px;background:var(--border-soft);border-radius:2px;margin-top:3px;overflow:hidden}
+.minibar i{display:block;height:100%;background:var(--oc)}
+.sortable{cursor:pointer;user-select:none}
+.sortable:hover{color:var(--text)}
+th.sorted{color:var(--text)}
 </style>
 </head>
 <body>
@@ -236,7 +243,7 @@
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-  const state = { tab: "mining", data: {}, loading: false, error: null, updated: null, ocDays: 7 };
+  const state = { tab: "mining", data: {}, loading: false, error: null, updated: null, ocDays: 7, sortKey: "cost", sortDir: -1 };
   const META = {
     mining: { title: "Mining", sub: "GPU 算力與 Pearl 網路", accent: "#f5a524" },
     trading: { title: "Trading", sub: "Hyperliquid 永續 · Solana 現貨", accent: "#34d399" },
@@ -343,7 +350,21 @@
       `<li><span class="badge">${esc(e.type)}</span><span class="t">${clock(e.ts)}</span><span class="muted">${esc(e.coin || "")}</span><span class="amt up">+${nf(e.amount, 6)}</span></li>`
     ).join("")}</ul>` : empty(evCount ? `目前無出金記錄（未達門檻）· 獎勵結算 ${evCount} 筆，每 5 分鐘一筆` : "尚無事件");
 
+    const hist = (Array.isArray(s.hashHistory) ? s.hashHistory : []).filter((p) => p && p.h > 0);
+    const hashChart = hist.length >= 2 ? (() => {
+      const W = 720, H = 120, PAD = 6;
+      const vals = hist.map((p) => p.h / 1e12);
+      const mn = Math.min(...vals), mx = Math.max(...vals);
+      const rg0 = mx - mn;
+      const rg = rg0 > 0 ? rg0 * 1.3 : Math.max(1, mx * 0.05);
+      const base = mn - (rg - rg0) / 2;
+      const pts = vals.map((v, i) => `${(PAD + (i * (W - PAD * 2)) / (vals.length - 1)).toFixed(1)},${(H - PAD - ((v - base) / rg) * (H - PAD * 2)).toFixed(1)}`).join(" ");
+      const fmtT = (t) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+      return panel("算力曲線（1m）", `${hist.length} 筆 · ${mn.toFixed(1)}–${mx.toFixed(1)} TH/s`, `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:120px;display:block"><polyline points="${pts}" fill="none" stroke="var(--mine)" stroke-width="2"/></svg><div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--faint)"><span>${fmtT(hist[0].t)}</span><span>現在 ${vals[vals.length - 1].toFixed(2)} TH/s</span><span>${fmtT(hist[hist.length - 1].t)}</span></div>`);
+    })() : panel("算力曲線（1m）", "", empty(`累積中（已蒐集 ${hist.length} 筆，每 10 秒一筆）`));
+
     return `<div class="kpis">${kp}</div>
+      <div class="grid" style="margin-bottom:12px">${hashChart}</div>
       <div class="grid" style="margin-bottom:12px">
         ${panel("GPU 即時狀態", `${gpus.length} 張`, gpuTable)}
       </div>
@@ -371,6 +392,9 @@
       kpi("淨損益 (累計)", sgn(st.net), st.trades != null ? `${nf(st.trades)} 筆成交` : "", cls(st.net)),
       kpi("勝率", st.winRate != null ? pct(st.winRate) : (st.wins != null && st.losses != null ? pct(st.wins / Math.max(1, st.wins + st.losses) * 100) : "—"), `${nf(st.wins)} 勝 / ${nf(st.losses)} 負`),
       kpi("爆倉", nf(st.liquidations), st.fees != null ? `手續費 ${usd(st.fees, 2)}` : "", st.liquidations > 0 ? "neg" : ""),
+      kpi("成交量", usd(st.volume, 2), st.maxDrawdown != null ? `最大回撤 -${usd(st.maxDrawdown, 2)}` : ""),
+      kpi("成交量", usd(st.volume, 2), st.maxDrawdown != null ? `最大回撤 -${usd(st.maxDrawdown, 2)}` : ""),
+      kpi("成交量", usd(st.volume, 2), st.maxDrawdown != null ? `最大回撤 -${usd(st.maxDrawdown, 2)}` : ""),
     ].join("");
 
     const posRows = pos.length ? pos.map((p) => `<tr>
@@ -493,8 +517,9 @@
       if (!tr90 || !(tr90.dates || []).length) return "";
       const byDate = {};
       (tr90.dates || []).forEach((dt, i) => { byDate[dt] = (tr90.sessions || [])[i] || 0; });
-      const dates = [...tr90.dates].reverse();
-      const max = Math.max(1, ...(tr90.sessions || []));
+      const heatDays = days === -1 ? 90 : Math.max(1, days || 7);
+      const dates = [...tr90.dates].slice(0, heatDays).reverse();
+      const max = Math.max(1, ...(tr90.sessions || []).slice(0, heatDays));
       const lvl = (v) => (v <= 0 ? 0 : v / max <= 0.2 ? 1 : v / max <= 0.45 ? 2 : v / max <= 0.7 ? 3 : 4);
       const BG = ["rgba(56,189,248,.06)", "rgba(56,189,248,.28)", "rgba(56,189,248,.5)", "rgba(56,189,248,.75)", "#38bdf8"];
       const dow = (dt) => (new Date(dt + "T00:00:00").getDay() + 6) % 7;
@@ -521,7 +546,7 @@
       }
       const active = dates.filter((dt) => (byDate[dt] || 0) > 0).length;
       const legend = BG.map((b) => `<span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:${b};vertical-align:-1px"></span>`).join(" ");
-      return panel("活躍熱圖 · 近 90 天", `${dates.length} 天 · 有活動 ${active} 天 · 最高 ${nf(max)} sessions/日`, `<div style="padding:12px 14px;overflow-x:auto"><div style="min-width:max-content"><div style="display:flex;gap:3px;margin-bottom:2px">${monthRow}</div>${grid}<div style="margin-top:10px;font-size:10.5px;color:var(--faint)">少 ${legend} 多 · ${esc(dates[0])} → ${esc(dates[dates.length - 1])}</div></div></div>`);
+      return panel(`活躍熱圖 · 近 ${heatDays} 天`, `${dates.length} 天 · 有活動 ${active} 天 · 最高 ${nf(max)} sessions/日`, `<div style="padding:12px 14px;overflow-x:auto"><div style="min-width:max-content"><div style="display:flex;gap:3px;margin-bottom:2px">${monthRow}</div>${grid}<div style="margin-top:10px;font-size:10.5px;color:var(--faint)">少 ${legend} 多 · ${esc(dates[0])} → ${esc(dates[dates.length - 1])}</div></div></div>`);
     })();
 
     const toolMax = Math.max(1, ...tools.map((t) => t.count || 0));
@@ -533,7 +558,11 @@
     </tr>`).join("");
     const toolTable = tools.length ? `<table><thead><tr><th>工具</th><th class="r">分佈</th><th class="r">次數</th><th class="r">佔比</th></tr></thead><tbody>${toolRows}</tbody></table>` : empty("無工具資料");
 
-    const modelRows = models.slice(0, 25).map((m) => {
+    const modelMax = Math.max(1e-9, ...models.map((m) => m.cost || 0));
+    const sortVal = (m, k) => (k === "share" ? (c.total > 0 ? (m.cost / c.total) * 100 : 0) : (m[k] == null ? -1 : m[k]));
+    const sortFactor = (state.sortDir || -1) === -1 ? 1 : -1;
+    const modelsSorted = [...models].sort((a, b) => (sortVal(b, state.sortKey || "cost") - sortVal(a, state.sortKey || "cost")) * sortFactor || ((b.cost || 0) - (a.cost || 0)));
+    const modelRows = modelsSorted.slice(0, 25).map((m) => {
       const share = c.total > 0 ? (m.cost / c.total) * 100 : 0;
       return `<tr>
       <td class="coin" style="max-width:340px;overflow:hidden;text-overflow:ellipsis" title="${esc(m.name)}">${esc(m.name)}</td>
@@ -541,17 +570,20 @@
       <td class="r mono muted">${big(m.input)}</td>
       <td class="r mono muted">${big(m.output)}</td>
       <td class="r mono muted">${big(m.cacheRead)}</td>
-      <td class="r mono">${usd(m.cost, 4)}</td>
-      <td class="r mono muted">${share >= 0.05 ? pct(share, 1) : share > 0 ? "&lt;0.1%" : "—"}</td>
+      <td class="r mono">${usd(m.cost, 4)}<span class="minibar"><i style="width:${(m.cost / modelMax) * 100}%"></i></span></td>
+      <td class="r mono muted">${share >= 0.05 ? pct(Math.min(100, share), 1) : share > 0 ? "&lt;0.1%" : "—"}</td>
       <td class="r mono muted">${m.speed != null ? m.speed.toFixed(1) : "—"}</td>
     </tr>`;
     }).join("");
-    const modelTable = models.length ? `<table><thead><tr><th>模型</th><th class="r">訊息</th><th class="r">Input</th><th class="r">Output</th><th class="r">Cache 讀</th><th class="r">花費</th><th class="r">佔比</th><th class="r">tok/s</th></tr></thead><tbody>${modelRows}</tbody></table>` : empty("無模型資料");
+    const mth = (label, key) => `<th class="r sortable${(state.sortKey || "cost") === key ? " sorted" : ""}" data-sort="${key}">${label}${(state.sortKey || "cost") === key ? ((state.sortDir || -1) < 0 ? " ▾" : " ▴") : ""}</th>`;
+    const modelTable = models.length ? `<table><thead><tr><th>模型</th>${mth("訊息", "messages")}${mth("Input", "input")}${mth("Output", "output")}${mth("Cache 讀", "cacheRead")}${mth("花費", "cost")}${mth("佔比", "share")}${mth("tok/s", "speed")}</tr></thead><tbody>${modelRows}</tbody></table>` : empty("無模型資料");
 
-    const tokBody = `<div style="padding:14px;display:grid;grid-template-columns:1fr 1fr;gap:12px">
+    const tokSegs = [["Input", c.input, "#38bdf8"], ["Output", c.output, "#c084fc"], ["Reasoning", c.reasoning, "#fbbf24"], ["Cache 讀", c.cacheRead, "#4ade80"], ["Cache 寫", c.cacheWrite, "#f87171"]].filter(([, v]) => v > 0);
+    const tokBar = `<div class="tokbar">${tokSegs.map(([k, v, col]) => `<i style="width:${totalAll > 0 ? (v / totalAll) * 100 : 0}%;background:${col}" title="${k} ${big(v)}"></i>`).join("")}</div>`;
+    const tokBody = `<div style="padding:14px">${tokBar}<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px">
       ${[["Input", c.input], ["Output", c.output], ["Reasoning", c.reasoning], ["Cache 讀", c.cacheRead], ["Cache 寫", c.cacheWrite], ["均/會話", c.avgTokensSession]].map(([k, v]) =>
         `<div><div style="color:var(--faint);font-size:10.5px;text-transform:uppercase;letter-spacing:.4px">${k}</div><div class="num" style="font-size:16px;margin-top:2px">${big(v)}</div></div>`).join("")}
-    </div>`;
+    </div></div>`;
 
     return `<div class="kpis">${kp}</div>
       <div class="grid" style="margin-bottom:12px">${panel("每日趨勢", tr && tr.labels ? `${tr.labels.length} 天 · 最新 ${esc(tr.labels[0] || "")}` : "", trChart)}</div>
@@ -660,6 +692,14 @@
     load(tab, { silent });
   }
   document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => go(b.dataset.tab)));
+  document.addEventListener("click", (e) => {
+    const th = e.target.closest && e.target.closest("[data-sort]");
+    if (!th) return;
+    const k = th.dataset.sort;
+    if (state.sortKey === k) state.sortDir = (state.sortDir || -1) * -1;
+    else { state.sortKey = k; state.sortDir = -1; }
+    render();
+  });
   $("#refresh").addEventListener("click", () => load(state.tab));
   document.addEventListener("keydown", (e) => {
     if (e.target.matches("input,textarea")) return;

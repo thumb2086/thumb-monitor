@@ -106,15 +106,33 @@ function Row({ label, value, valueFg, labelFg = C.dim }) {
   );
 }
 
-function App({ data, interval, loading, error, width = 100, sbRef }) {
+function App({ data, interval, loading, error, width = 100, height = 40, sbRef }) {
   const miner = data?.miner || {};
   const pearl = data?.pearl || {};
   const pool = data?.pool || {};
   const gpuRows = data?.gpuRows || [];
   const assets = data?.assets || [];
+  // 獎勵事件原始資料（demo: {events:[{type,timestamp(秒),amount,coin}]}；正式: {list:[{event,timestamp(毫秒),data:{coins}}],count}）
+  const evRaw = data?.events || {};
+  const evList0 = Array.isArray(evRaw) ? evRaw : evRaw.events || evRaw.list || [];
+  const evCount = Array.isArray(evRaw) ? evList0.length : evRaw.count || evList0.length;
   // 面板可用寬度：扣掉邊框 2 格與內容區塊左右 padding 後再保底，任何單列都不超出這個寬度，
   // 否則單列 text 換行會讓 OpenTUI 差分渲染行號錯位，長時間運行後畫面變亂碼甚至消失。
   const innerW = Math.max(24, (Number(width) || 100) - 6);
+  // scrollbox 必須給明確高度（終端高扣掉分頁列/標題列/頁尾列）：只靠 flexGrow 時內容超高會讓 scrollbox
+  // 長超過分配高度，整欄被上推、分頁標籤被擠出畫面（1.3.0 實測重現）。
+  const sbH = Math.max(1, (Number(height) || 40) - 3);
+  const BARS = "▁▂▃▄▅▆▇█";
+  // 算力曲線（1m 歷史）：依可用寬度燒成 48 格以內的 sparkline，附 min–max 區間
+  const histPts = (Array.isArray(data?.hashHistory) ? data.hashHistory : []).map((p) => p && p.h).filter((v) => v > 0);
+  const sparkStr = histPts.length >= 2 ? (() => {
+    const maxV = Math.max(...histPts);
+    const stride = Math.max(1, Math.ceil(histPts.length / 48));
+    let sp = "";
+    for (let i = 0; i < histPts.length; i += stride) sp += BARS[Math.min(7, Math.floor((histPts[i] / maxV) * 8))];
+    return sp;
+  })() : "";
+  const sparkRange = histPts.length >= 2 ? ` ${num(Math.min(...histPts) / 1e12, 1)}–${num(Math.max(...histPts) / 1e12, 1)} TH/s` : "";
 
   // 捲動 ref 由 Root 傳入（UnifiedFrame 統一處理 PgDn/j/k 捲動鍵）；單獨渲染時用本地 ref
   const localSb = React.useRef(null);
@@ -143,13 +161,13 @@ function App({ data, interval, loading, error, width = 100, sbRef }) {
     // 頁面捲動：全部面板包進 scrollbox，面板自然高度，超出終端高度時捲動整頁
     h(
       "scrollbox",
-      { ref: scrRef, style: { flexGrow: 1, flexShrink: 1 }, verticalScrollbarOptions: { showArrows: false } },
+      { ref: scrRef, style: { height: sbH, flexShrink: 0 }, verticalScrollbarOptions: { showArrows: false } },
       h("box", { style: { flexDirection: "column", flexGrow: 1, flexShrink: 0 } },
 
     // 算力總覽（單欄 label:值，避免左右兩欄無間隔擠壓）
     h(
       Panel,
-      { title: "算力總覽" },
+      { title: "算力總覽", flex: 1 },
       h(
         "box",
         { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
@@ -158,14 +176,20 @@ function App({ data, interval, loading, error, width = 100, sbRef }) {
         h(Row, { label: "算力 (1h)", value: miner.hashrate1h ? `${num(miner.hashrate1h / 1e12, 2)} TH/s` : "—" }),
         h(Row, { label: "接受 / 拒絕", value: `${miner.accepted ?? "—"} / ${miner.rejected ?? "—"}`, valueFg: (miner.rejected || 0) > 0 ? C.yellow : C.text }),
         h(Row, { label: "難度", value: miner.difficulty != null ? num(miner.difficulty) : "—" }),
-        h(Row, { label: "延遲", value: miner.latency != null ? `${num(miner.latency)} ms` : "—", valueFg: C.cyan })
+        h(Row, { label: "延遲", value: miner.latency != null ? `${num(miner.latency)} ms` : "—", valueFg: C.cyan }),
+        h("text", { wrapMode: "none", truncate: true, fg: C.text },
+          "算力曲線 ",
+          histPts.length >= 2
+            ? h("span", { fg: C.green }, sparkStr)
+            : h("span", { fg: C.dim }, `累積中 (${histPts.length} 筆)`),
+          h("span", { fg: C.dim }, sparkRange))
       )
     ),
 
     // GPU 表
     h(
       Panel,
-      { title: `GPU (${gpuRows.length})` },
+      { title: `GPU (${gpuRows.length})`, flex: 1 },
       gpuRows.length === 0
         ? h("text", { fg: C.dim }, " 無 GPU 資料（nvidia-smi 無回應？）")
         : h(
@@ -203,10 +227,10 @@ function App({ data, interval, loading, error, width = 100, sbRef }) {
     // 池 + 網路 並排
     h(
       "box",
-      { style: { flexDirection: "row" } },
+      { style: { flexDirection: "row", flexGrow: 1 } },
       h(
         Panel,
-        { title: `unMineable (${data?.coin || "DOGE"})` },
+        { title: `unMineable (${data?.coin || "DOGE"})`, flex: 1 },
         h(
           "box",
           { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
@@ -224,7 +248,7 @@ function App({ data, interval, loading, error, width = 100, sbRef }) {
       ),
       h(
         Panel,
-        { title: "Pearl 網路" },
+        { title: "Pearl 網路", flex: 1 },
         h(
           "box",
           { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
@@ -238,7 +262,7 @@ function App({ data, interval, loading, error, width = 100, sbRef }) {
     // 資產
     h(
       Panel,
-      { title: "資產" },
+      { title: "資產", flex: 1 },
       assets.length === 0
         ? h("text", { fg: C.dim }, data?.hasCreds ? " 無資產資料" : " 需 unMineable 憑證（minmon init）")
         : h(
@@ -263,6 +287,36 @@ function App({ data, interval, loading, error, width = 100, sbRef }) {
                 `${coinSeg} `,
                 h("span", { fg: C.dim }, `${ratioSeg} ${thrSeg} `),
                 h("span", { fg: C.green }, balSeg)
+              );
+            })
+          )
+    ),
+
+    // 獎勵事件（最近 12 筆；正式環境 reward 事件不帶金額，只列時間與類型）
+    h(
+      Panel,
+      { title: `獎勵事件 (${evCount} 筆)`, flex: 1 },
+      evList0.length === 0
+        ? h("text", { fg: C.dim }, data?.hasCreds ? " 尚無事件" : " 需 unMineable 憑證（minmon init）")
+        : h(
+            "box",
+            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+            ...evList0.slice(0, 12).map((e, i) => {
+              const d = e.data || {};
+              const amt = e.amount != null ? e.amount : d.amount;
+              const coins = typeof d.coins === "string" ? d.coins.trim() : "";
+              let ts = Number(e.timestamp || 0);
+              if (ts > 0 && ts < 1e11) ts *= 1000;
+              const dt = ts ? new Date(ts) : null;
+              const p2 = (x) => String(x).padStart(2, "0");
+              const when = dt ? `${p2(dt.getMonth() + 1)}/${p2(dt.getDate())} ${p2(dt.getHours())}:${p2(dt.getMinutes())}` : "—";
+              return h(
+                "text",
+                { key: i, fg: C.text, wrapMode: "none", truncate: true },
+                `${when} `,
+                h("span", { fg: C.cyan }, padEndDisp(e.event || e.type || "event", 8)),
+                h("span", { fg: C.dim }, ` ${e.coin || coins}`),
+                ...(amt != null && Number(amt) > 0 ? [h("span", { fg: C.green }, ` +${num(Number(amt), 6)}`)] : [])
               );
             })
           )

@@ -41,7 +41,7 @@ const data = {
 };
 
 const sbRef = React.createRef();
-const s = await testRender(h(TradingApp, { data, interval: 10, loading: false, error: null, width: 80, sbRef }), { width: 80, height: 20 });
+const s = await testRender(h(TradingApp, { data, interval: 10, loading: false, error: null, width: 80, height: 20, sbRef }), { width: 80, height: 20 });
 try {
   const settle = async () => {
     await new Promise((r) => setTimeout(r, 300));

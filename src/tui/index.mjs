@@ -115,7 +115,7 @@ function TabBar({ active }) {
   );
 }
 
-function Root({ opts, registerRefresh, tab, setTab, ocDays, renderer, sbRefs }) {
+function Root({ opts, registerRefresh, tab, setTab, ocDays, ocSort, renderer, sbRefs }) {
   const [data, setData] = useState({ mining: null, trading: null, oc: null, heat: null });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -157,11 +157,13 @@ function Root({ opts, registerRefresh, tab, setTab, ocDays, renderer, sbRefs }) 
 
   // 終端寬度每次渲染時現讀 renderer（Root 每次抓資料都會重繪，寬度至遲一個更新週期內跟上 resize）
   const termW = renderer?.width || 100;
+  // 高度同理現讀：scrollbox 需要明確高度（見各 app 的 sbH），否則內容超高時分頁標籤會被擠出畫面
+  const termH = renderer?.height || 40;
 
   let panel;
-  if (tab === 0) panel = h(MiningApp, { data: data.mining, interval: opts.interval, loading, error, width: termW, sbRef: sbRefs?.[0] });
-  else if (tab === 1) panel = h(TradingApp, { data: data.trading, interval: opts.interval, loading, error, width: termW, sbRef: sbRefs?.[1] });
-  else panel = h(OcApp, { data: data.oc, days: ocDays || 7, interval: opts.interval, loading, error, width: termW, heatTrend: data.heat, sbRef: sbRefs?.[2] });
+  if (tab === 0) panel = h(MiningApp, { data: data.mining, interval: opts.interval, loading, error, width: termW, height: termH, sbRef: sbRefs?.[0] });
+  else if (tab === 1) panel = h(TradingApp, { data: data.trading, interval: opts.interval, loading, error, width: termW, height: termH, sbRef: sbRefs?.[1] });
+  else panel = h(OcApp, { data: data.oc, days: ocDays || 7, sortKey: ocSort || "cost", interval: opts.interval, loading, error, width: termW, height: termH, heatTrend: data.heat, sbRef: sbRefs?.[2] });
 
   return h(
     "box",
@@ -174,8 +176,9 @@ function Root({ opts, registerRefresh, tab, setTab, ocDays, renderer, sbRefs }) 
 export async function runUnified(opts = {}) {
   // 先接管所有輸出：TUI 畫面不容許任何字寫入終端（見 silenceConsoleToLog）
   silenceConsoleToLog();
-  // useMouse:false 讓終端保留原生選字／右鍵複製（本 TUI 純鍵盤操作，不需要滑鼠捕獲）
-  const renderer = await createCliRenderer({ exitOnCtrlC: true, backgroundColor: C.bg, useMouse: false });
+  // useMouse 必須開啟：scrollbox 的滾輪捲動只在滑鼠開啟時才送得到（onMouseScroll）。
+  // 複製文字改用 Shift+拖曳選取（多數終端會繞過滑鼠捕獲做原生選字）或 OpenTUI 選取區再 Ctrl+C。
+  const renderer = await createCliRenderer({ exitOnCtrlC: true, backgroundColor: C.bg, useMouse: true });
   // 同時啟動 Web 面板（預設 4868；--web=false 可關）
   if (opts.web !== false) startWeb(opts.webPort || 4868);
   // 預熱其他分頁的資料源（不等待結果）：先建立上游連線、拉起 OC 子服務，
@@ -211,6 +214,7 @@ export async function runUnified(opts = {}) {
 export function UnifiedFrame({ renderer, opts = {}, registerRefresh, getRefresh }) {
   const [tab, setTab] = useState(0);
   const [ocDays, setOcDays] = useState(opts.ocDays || 7);
+  const [ocSort, setOcSort] = useState("cost");
   const tabRef = useRef(tab);
   tabRef.current = tab;
   // 每頁一個 scrollbox ref（PgDn/j/k 捲動整頁；ref 由各 app 掛到外層 scrollbox）
@@ -233,6 +237,10 @@ export function UnifiedFrame({ renderer, opts = {}, registerRefresh, getRefresh 
     } else if (n === "d" && tabRef.current === 2) {
       // OC 頁面內切換統計週期：1d → 7d → 30d → all(-1) 循環
       setOcDays((d) => (d === 1 ? 7 : d === 7 ? 30 : d === 30 ? -1 : 1));
+    } else if (n === "s" && tabRef.current === 2) {
+      // OC 頁面內循環模型排序：花費 → 訊息 → Input → Output → Cache 讀 → 速度
+      const keys = ["cost", "messages", "input", "output", "cacheRead", "speed"];
+      setOcSort((k) => keys[(keys.indexOf(k) + 1) % keys.length]);
     } else if (n === "pagedown" || n === "page-down" || n === "j") {
       sbRefs[tabRef.current]?.current?.scrollBy(12);
     } else if (n === "pageup" || n === "page-up" || n === "k") {
@@ -243,5 +251,5 @@ export function UnifiedFrame({ renderer, opts = {}, registerRefresh, getRefresh 
       sbRefs[tabRef.current]?.current?.scrollTo(1e9);
     }
   });
-  return h(Root, { opts, registerRefresh, tab, setTab, ocDays, renderer, sbRefs });
+  return h(Root, { opts, registerRefresh, tab, setTab, ocDays, ocSort, renderer, sbRefs });
 }

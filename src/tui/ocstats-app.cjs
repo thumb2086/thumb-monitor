@@ -110,20 +110,44 @@ function Row({ label, value, valueFg, labelFg = C.dim }) {
   );
 }
 
-function App({ data, days, interval, loading, error, width = 100, heatTrend, sbRef }) {
+function App({ data, days, sortKey = "cost", interval, loading, error, width = 100, height = 40, heatTrend, sbRef }) {
   const d = data?.data || {};
   const ov = d.overview || {};
   const cost = d.cost || {};
   const models = d.models || (data?.models || []);
+  const SORT_LABELS = { cost: "花費", messages: "訊息", input: "Input", output: "Output", cacheRead: "Cache讀", speed: "速度" };
+  const modelsSorted = [...models].sort((a, b) => (b[sortKey] ?? -1) - (a[sortKey] ?? -1) || (b.cost || 0) - (a.cost || 0));
   const trend = data?.trend || null;
   const has = !!data?.ok && !!d.overview;
   const totalTok = (cost.input || 0) + (cost.output || 0) + (cost.reasoning || 0) + (cost.cacheRead || 0);
   const totalAll = totalTok + (cost.cacheWrite || 0);
   const totalCost = cost.total || 0;
+  const maxModelCost = Math.max(1e-9, ...models.map((m) => m.cost || 0));
   const cacheShare = totalTok > 0 ? (cost.cacheRead / totalTok) * 100 : null;
   // 面板可用寬度（扣邊框與 padding 保底）：模型列名稱欄與趨勢長條依此動態縮，整列不換行，
   // 否則單列 text 換行會讓 OpenTUI 差分渲染行號錯位，長時間運行後畫面變亂碼甚至消失。
   const innerW = Math.max(24, (Number(width) || 100) - 6);
+  // scrollbox 必須給明確高度（終端高扣掉分頁列/標題列/頁尾列）：只靠 flexGrow 時內容超高會讓 scrollbox
+  // 長超過分配高度，整欄被上推、分頁標籤被擠出畫面（1.3.0 實測重現）。
+  const sbH = Math.max(1, (Number(height) || 40) - 3);
+  // Token 組成堆疊條（依佔比著色）：Input 青 / Output 紫 / Reasoning 黃 / Cache 讀 綠 / Cache 寫 紅
+  const tokSegs = [
+    { v: cost.input || 0, fg: C.cyan },
+    { v: cost.output || 0, fg: C.magenta },
+    { v: cost.reasoning || 0, fg: C.yellow },
+    { v: cost.cacheRead || 0, fg: C.green },
+    { v: cost.cacheWrite || 0, fg: C.red },
+  ].filter((s) => s.v > 0);
+  const tokBarW = Math.max(8, Math.min(48, innerW - 12));
+  const tokBarSpans = (() => {
+    if (!(totalAll > 0)) return [];
+    let rem = tokBarW;
+    return tokSegs.map((s, i) => {
+      const w = i === tokSegs.length - 1 ? rem : Math.max(0, Math.round((s.v / totalAll) * tokBarW));
+      rem -= w;
+      return h("span", { key: i, fg: s.fg }, "█".repeat(Math.max(0, w)));
+    });
+  })();
 
   // 捲動 ref 由 Root 傳入（UnifiedFrame 統一處理 PgDn/j/k 捲動鍵）；單獨渲染時用本地 ref
   const localSb = React.useRef(null);
@@ -138,7 +162,7 @@ function App({ data, days, interval, loading, error, width = 100, heatTrend, sbR
     h(
       "box",
       { style: { flexDirection: "row", justifyContent: "space-between", paddingLeft: 1, paddingRight: 1 } },
-      h("text", { fg: C.cyan }, `minmon · oc stats (${days === -1 ? "all" : days + "d"}) [d]換週期`),
+      h("text", { fg: C.cyan }, `minmon · oc stats (${days === -1 ? "all" : days + "d"}) [d]換週期 [s]排序`),
       h(
         "text",
         { fg: C.dim },
@@ -153,7 +177,7 @@ function App({ data, days, interval, loading, error, width = 100, heatTrend, sbR
     // 頁面捲動：全部面板包進 scrollbox，面板自然高度、模型全量渲染，超出終端高度時捲動整頁
     h(
       "scrollbox",
-      { ref: scrRef, style: { flexGrow: 1, flexShrink: 1 }, verticalScrollbarOptions: { showArrows: false } },
+      { ref: scrRef, style: { height: sbH, flexShrink: 0 }, verticalScrollbarOptions: { showArrows: false } },
       h("box", { style: { flexDirection: "column", flexGrow: 1, flexShrink: 0 } },
 
     // 總覽（單欄 label:值：避免多欄擠壓時 CJK 寬度誤算造成互相壓住）
@@ -192,6 +216,7 @@ function App({ data, days, interval, loading, error, width = 100, heatTrend, sbR
         ? h(
             "box",
             { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+            ...(tokBarSpans.length ? [h("text", { wrapMode: "none", truncate: true }, ...tokBarSpans, ` 總 ${big(totalAll)}`)] : []),
             h(Row, { label: "Input", value: big(cost.input), valueFg: C.cyan }),
             h(Row, { label: "Output", value: big(cost.output), valueFg: C.magenta }),
             h(Row, { label: "Reasoning", value: big(cost.reasoning) }),
@@ -205,7 +230,89 @@ function App({ data, days, interval, loading, error, width = 100, heatTrend, sbR
         : h("text", { fg: C.dim }, " —")
     ),
 
-    // 工具排行（移植自舊 oc-stats Web 元件：前 20 名，長條＋次數＋佔比）
+    // 每日趨勢
+    h(
+      Panel,
+      { title: "每日趨勢" },
+      !trend || !(trend.sessions || []).length
+        ? h("text", { fg: C.dim }, " 尚無趨勢資料")
+        : h(
+            "box",
+            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+            ...(() => {
+              const s = [...(trend.sessions || [])].reverse().slice(-21);
+              const c = [...(trend.cost || [])].reverse().slice(-21);
+              const cr = [...(trend.cacheRead || [])].reverse().slice(-21);
+              const lab = [...(trend.labels || [])].reverse().slice(-21);
+              const mx = Math.max(1, ...s);
+              const spark = (arr) => { const m2 = Math.max(1, ...arr); return arr.map((v) => BARS[Math.min(7, Math.floor((v / m2) * 8))]).join(""); };
+              // 寬度夠時加每日 Cache 讀段（移植自舊 Web 趨勢圖的 cache 面板）
+              const showCache = innerW >= 92;
+              const barW = Math.max(4, Math.min(20, innerW - (showCache ? 44 : 27)));
+              return [
+                h("text", { key: "sp1", wrapMode: "none", truncate: true }, "sessions ", h("span", { fg: C.cyan }, spark(s))),
+                h("text", { key: "sp2", wrapMode: "none", truncate: true }, "cost     ", h("span", { fg: C.yellow }, spark(c))),
+                ...s.map((v, i) => {
+                // 長條依可用寬度縮放（實心 █＋空白補齊），日期／會話數／花費同行單一 text，欄位永遠對齊。
+                const filled = Math.max(0, Math.round((v / mx) * barW));
+                const bar = "█".repeat(filled) + " ".repeat(barW - filled);
+                return h(
+                  "text",
+                  { key: String(i), fg: C.text, wrapMode: "none", truncate: true },
+                  `${lab[i] || "—"} `,
+                  h("span", { fg: C.cyan }, bar),
+                  ` ${String(comma(v)).padStart(4)} 會話 ${usd(c[i], 4).padStart(9)}`,
+                  ...(showCache ? [h("span", { fg: C.dim }, ` cache ${big(cr[i])}`)] : [])
+                  );
+                }),
+              ];
+            })()
+          )
+    ),
+
+    // 活躍熱圖（近 90 天，移植自舊 oc-stats Web 日曆熱圖）：7 列週一~週日 × 週欄，字元濃淡表示當日 sessions
+    ...(heatTrend && (heatTrend.dates || []).length
+      ? [
+          h(
+            Panel,
+            { title: `活躍熱圖 (近${days === -1 ? 90 : Math.max(1, days || 7)}天)` },
+            h(
+              "box",
+              { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+              ...(() => {
+                const byDate = {};
+                (heatTrend.dates || []).forEach((dt, i) => { byDate[dt] = (heatTrend.sessions || [])[i] || 0; });
+                const heatDays = days === -1 ? 90 : Math.max(1, days || 7);
+                const dates = [...(heatTrend.dates || [])].slice(0, heatDays).reverse();
+                const max = Math.max(1, ...((heatTrend.sessions || []).slice(0, heatDays)));
+                const lvl = (v) => (v <= 0 ? 0 : v / max <= 0.2 ? 1 : v / max <= 0.45 ? 2 : v / max <= 0.7 ? 3 : 4);
+                const CH = ["░", "▒", "▓", "█", "█"];
+                const FG = [C.dim, "#2563eb", "#38bdf8", "#7dd3fc", "#e0f2fe"];
+                const dow = (dt) => (new Date(dt + "T00:00:00").getDay() + 6) % 7;
+                const off = dates.length ? dow(dates[0]) : 0;
+                const weeks = Math.ceil((off + dates.length) / 7);
+                const wd = ["一", "二", "三", "四", "五", "六", "日"];
+                const rows = [];
+                for (let r = 0; r < 7; r++) {
+                  const cells = [];
+                  for (let w = 0; w < weeks; w++) {
+                    const i = w * 7 + r - off;
+                    if (i < 0 || i >= dates.length) cells.push(h("span", { fg: C.dim }, " "));
+                    else {
+                      const v = byDate[dates[i]] || 0;
+                      cells.push(h("span", { fg: FG[lvl(v)] }, CH[lvl(v)]));
+                    }
+                  }
+                  rows.push(h("text", { key: `hw${r}`, fg: C.text, wrapMode: "none", truncate: true }, `${wd[r]} `, ...cells));
+                }
+                const active = dates.filter((dt) => (byDate[dt] || 0) > 0).length;
+                rows.push(h("text", { key: "hsum", fg: C.dim, wrapMode: "none", truncate: true }, `有活動 ${active} 天 · 最高 ${comma(max)} sessions/日 · ${dates[0] || ""} → ${dates[dates.length - 1] || ""}`));
+                return rows;
+              })()
+            )
+          ),
+        ]
+      : []),    // 工具排行（移植自舊 oc-stats Web 元件：前 20 名，長條＋次數＋佔比）
     h(
       Panel,
       { title: `工具排行 (${(d.tools || []).length} 種)` },
@@ -236,108 +343,34 @@ function App({ data, days, interval, loading, error, width = 100, heatTrend, sbR
     // 模型排行
     h(
       Panel,
-      { title: `模型 (成本 ${models.length})` },
+      { title: `模型 (成本 ${models.length}) · 依${SORT_LABELS[sortKey] || sortKey}↓` },
       models.length === 0
         ? h("text", { fg: C.dim }, " 無資料")
         : h(
             "box",
             { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
-            ...models.map((m) => {
+            ...modelsSorted.map((m) => {
               // 單行固定寬度：名稱截齊、訊息數右對齊、花費收尾，整列用同一 text 節點畫，避免 flex 分欄錯位。
               // 名稱欄依可用寬度動態縮；wrapMode none 保底杜絕換行讓渲染錯位（長時間運行後亂碼的主因）。
               const mid = `${String(comma(m.messages)).padStart(8)} 訊息 `;
               const share = totalCost > 0 ? (m.cost / totalCost) * 100 : 0;
-              // 花費佔比只在夠寬時加（太窄時它會擠壓名稱欄）
-              const costStr = innerW >= 70 ? `${usd(m.cost, 4)} (${share > 0 && share < 0.05 ? "<0.1" : share.toFixed(1)}%)` : usd(m.cost, 4);
-              const nameW = Math.max(10, Math.min(56, innerW - 2 - vw(mid) - vw(costStr)));
+              // 花費佔比與花費長條只在夠寬時加（太窄時它們會擠壓名稱欄）；長條依最大花費比例
+              const costStr = innerW >= 70 ? `${usd(m.cost, 4)} (${share > 0 && share < 0.05 ? "<0.1" : Math.min(100, share).toFixed(1)}%)` : usd(m.cost, 4);
+              const barStr = innerW >= 84 ? "█".repeat(Math.max(0, Math.round(((m.cost || 0) / maxModelCost) * 12))) : "";
+              const nameW = Math.max(10, Math.min(56, innerW - 2 - vw(mid) - vw(costStr) - (barStr ? vw(barStr) + 1 : 0)));
               const name = padEndDisp(truncDisp(m.name, nameW), nameW);
               return h(
                 "text",
                 { key: m.name, fg: C.text, wrapMode: "none", truncate: true },
                 `${name} ${mid}`,
-                h("span", { fg: C.yellow }, costStr)
+                h("span", { fg: C.yellow }, costStr),
+                ...(barStr ? [h("span", { fg: C.yellow }, ` ${barStr}`)] : [])
               );
             })
           )
     ),
 
-    // 每日趨勢
-    h(
-      Panel,
-      { title: "每日趨勢" },
-      !trend || !(trend.sessions || []).length
-        ? h("text", { fg: C.dim }, " 尚無趨勢資料")
-        : h(
-            "box",
-            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
-            ...(() => {
-              const s = [...(trend.sessions || [])].reverse().slice(-21);
-              const c = [...(trend.cost || [])].reverse().slice(-21);
-              const cr = [...(trend.cacheRead || [])].reverse().slice(-21);
-              const lab = [...(trend.labels || [])].reverse().slice(-21);
-              const mx = Math.max(1, ...s);
-              // 寬度夠時加每日 Cache 讀段（移植自舊 Web 趨勢圖的 cache 面板）
-              const showCache = innerW >= 92;
-              const barW = Math.max(4, Math.min(20, innerW - (showCache ? 44 : 27)));
-              return s.map((v, i) => {
-                // 長條依可用寬度縮放（實心 █＋空白補齊），日期／會話數／花費同行單一 text，欄位永遠對齊。
-                const filled = Math.max(0, Math.round((v / mx) * barW));
-                const bar = "█".repeat(filled) + " ".repeat(barW - filled);
-                return h(
-                  "text",
-                  { key: String(i), fg: C.text, wrapMode: "none", truncate: true },
-                  `${lab[i] || "—"} `,
-                  h("span", { fg: C.cyan }, bar),
-                  ` ${String(comma(v)).padStart(4)} 會話 ${usd(c[i], 4).padStart(9)}`,
-                  ...(showCache ? [h("span", { fg: C.dim }, ` cache ${big(cr[i])}`)] : [])
-                );
-              });
-            })()
-          )
-    ),
 
-    // 活躍熱圖（近 90 天，移植自舊 oc-stats Web 日曆熱圖）：7 列週一~週日 × 週欄，字元濃淡表示當日 sessions
-    ...(heatTrend && (heatTrend.dates || []).length
-      ? [
-          h(
-            Panel,
-            { title: "活躍熱圖 (近90天)" },
-            h(
-              "box",
-              { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
-              ...(() => {
-                const byDate = {};
-                (heatTrend.dates || []).forEach((dt, i) => { byDate[dt] = (heatTrend.sessions || [])[i] || 0; });
-                const dates = [...(heatTrend.dates || [])].reverse();
-                const max = Math.max(1, ...(heatTrend.sessions || []));
-                const lvl = (v) => (v <= 0 ? 0 : v / max <= 0.2 ? 1 : v / max <= 0.45 ? 2 : v / max <= 0.7 ? 3 : 4);
-                const CH = ["░", "▒", "▓", "█", "█"];
-                const FG = [C.dim, "#2563eb", "#38bdf8", "#7dd3fc", "#e0f2fe"];
-                const dow = (dt) => (new Date(dt + "T00:00:00").getDay() + 6) % 7;
-                const off = dates.length ? dow(dates[0]) : 0;
-                const weeks = Math.ceil((off + dates.length) / 7);
-                const wd = ["一", "二", "三", "四", "五", "六", "日"];
-                const rows = [];
-                for (let r = 0; r < 7; r++) {
-                  const cells = [];
-                  for (let w = 0; w < weeks; w++) {
-                    const i = w * 7 + r - off;
-                    if (i < 0 || i >= dates.length) cells.push(h("span", { fg: C.dim }, " "));
-                    else {
-                      const v = byDate[dates[i]] || 0;
-                      cells.push(h("span", { fg: FG[lvl(v)] }, CH[lvl(v)]));
-                    }
-                  }
-                  rows.push(h("text", { key: `hw${r}`, fg: C.text, wrapMode: "none", truncate: true }, `${wd[r]} `, ...cells));
-                }
-                const active = dates.filter((dt) => (byDate[dt] || 0) > 0).length;
-                rows.push(h("text", { key: "hsum", fg: C.dim, wrapMode: "none", truncate: true }, `有活動 ${active} 天 · 最高 ${comma(max)} sessions/日 · ${dates[0] || ""} → ${dates[dates.length - 1] || ""}`));
-                return rows;
-              })()
-            )
-          ),
-        ]
-      : []),
       )
     ),
 
