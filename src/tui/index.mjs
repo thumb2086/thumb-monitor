@@ -140,9 +140,9 @@ export async function runUnified(opts = {}) {
   // 同時啟動 Web 面板（預設 4868；--web=false 可關）
   if (opts.web !== false) startWeb(opts.webPort || 4868);
   let refreshRef = null;
-  const registerRefresh = useCallback((fn) => {
+  function registerRefresh(fn) {
     refreshRef = fn;
-  }, []);
+  }
 
   function Frame() {
     useKeyboard((key) => {
