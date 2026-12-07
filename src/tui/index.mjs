@@ -115,7 +115,12 @@ function Root({ opts, registerRefresh }) {
   useEffect(() => {
     registerRefresh(refresh);
     refresh();
-  }, [refresh, registerRefresh]);
+    // 週期性更新：同時肩負「保持事件迴圈存活」的責任——
+    // 沒有這個 timer，TUI 渲染完就會因事件迴圈空掉而立即退出。
+    const ms = Math.max(1, Number(opts.interval) || 10) * 1000;
+    const id = setInterval(() => refresh(), ms);
+    return () => clearInterval(id);
+  }, [refresh, registerRefresh, opts.interval]);
 
   let panel;
   if (tab === 0) panel = h(MiningApp, { data: data.mining, interval: opts.interval, loading, error });
