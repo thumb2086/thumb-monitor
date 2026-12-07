@@ -91,7 +91,7 @@ function lineWith(frame, needle) {
 }
 
 async function snap(App, props, label) {
-  const s = await testRender(h(App, props), { width: props.width, height: 50 });
+  const s = await testRender(h(App, props), { width: props.width, height: 100 });
   try {
     await new Promise((r) => setTimeout(r, 800));
     await s.renderOnce();

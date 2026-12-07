@@ -75,7 +75,7 @@ function truncDisp(s, w) {
   return out;
 }
 
-function Panel({ title, flex = 1, children, style }) {
+function Panel({ title, flex = 0, children, style }) {
   return h(
     "box",
     {
@@ -106,7 +106,7 @@ function Row({ label, value, valueFg, labelFg = C.dim }) {
   );
 }
 
-function App({ data, interval, loading, error, width = 100 }) {
+function App({ data, interval, loading, error, width = 100, sbRef }) {
   const miner = data?.miner || {};
   const pearl = data?.pearl || {};
   const pool = data?.pool || {};
@@ -115,6 +115,10 @@ function App({ data, interval, loading, error, width = 100 }) {
   // 面板可用寬度：扣掉邊框 2 格與內容區塊左右 padding 後再保底，任何單列都不超出這個寬度，
   // 否則單列 text 換行會讓 OpenTUI 差分渲染行號錯位，長時間運行後畫面變亂碼甚至消失。
   const innerW = Math.max(24, (Number(width) || 100) - 6);
+
+  // 捲動 ref 由 Root 傳入（UnifiedFrame 統一處理 PgDn/j/k 捲動鍵）；單獨渲染時用本地 ref
+  const localSb = React.useRef(null);
+  const scrRef = sbRef || localSb;
 
   return h(
     "box",
@@ -135,6 +139,12 @@ function App({ data, interval, loading, error, width = 100 }) {
           : `更新 ${clock(data?.at)} · 每 ${interval}s${data?.hasCreds ? "" : " · 無 unMineable 憑證"}`
       )
     ),
+
+    // 頁面捲動：全部面板包進 scrollbox，面板自然高度，超出終端高度時捲動整頁
+    h(
+      "scrollbox",
+      { ref: scrRef, style: { flexGrow: 1, flexShrink: 1 }, verticalScrollbarOptions: { showArrows: false } },
+      h("box", { style: { flexDirection: "column", flexGrow: 1, flexShrink: 0 } },
 
     // 算力總覽（單欄 label:值，避免左右兩欄無間隔擠壓）
     h(
@@ -257,12 +267,14 @@ function App({ data, interval, loading, error, width = 100 }) {
             })
           )
     ),
+      )
+    ),
 
     // 底部
     h(
       "box",
       { style: { flexDirection: "row", justifyContent: "space-between", paddingLeft: 1, paddingRight: 1 } },
-      h("text", { fg: C.dim }, "q 離開 · r 立即重抓 · ←/→ 或 Tab 切分頁"),
+      h("text", { fg: C.dim }, "q 離開 · r 立即重抓 · ←/→ 或 Tab 切分頁 · PgDn/jk 捲動"),
       h("text", { fg: C.dim }, "唯讀監控")
     )
   );

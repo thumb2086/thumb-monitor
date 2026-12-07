@@ -115,8 +115,8 @@ function TabBar({ active }) {
   );
 }
 
-function Root({ opts, registerRefresh, tab, setTab, ocDays, renderer }) {
-  const [data, setData] = useState({ mining: null, trading: null, oc: null });
+function Root({ opts, registerRefresh, tab, setTab, ocDays, renderer, sbRefs }) {
+  const [data, setData] = useState({ mining: null, trading: null, oc: null, heat: null });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const busy = useRef(false);
@@ -134,8 +134,8 @@ function Root({ opts, registerRefresh, tab, setTab, ocDays, renderer }) {
         const t = await fetchAll({ hl: opts.hl, sol: opts.sol });
         setData((d) => ({ ...d, trading: t }));
       } else {
-        const o = await fetchStats(ocDays || 7);
-        setData((d) => ({ ...d, oc: o }));
+        const [o, heat] = await Promise.all([fetchStats(ocDays || 7), fetchStats(90).catch(() => null)]);
+        setData((d) => ({ ...d, oc: o, heat: heat && heat.trend ? heat.trend : d.heat }));
       }
     } catch (e) {
       setError(e.message);
@@ -159,9 +159,9 @@ function Root({ opts, registerRefresh, tab, setTab, ocDays, renderer }) {
   const termW = renderer?.width || 100;
 
   let panel;
-  if (tab === 0) panel = h(MiningApp, { data: data.mining, interval: opts.interval, loading, error, width: termW });
-  else if (tab === 1) panel = h(TradingApp, { data: data.trading, interval: opts.interval, loading, error, width: termW });
-  else panel = h(OcApp, { data: data.oc, days: ocDays || 7, interval: opts.interval, loading, error, width: termW });
+  if (tab === 0) panel = h(MiningApp, { data: data.mining, interval: opts.interval, loading, error, width: termW, sbRef: sbRefs?.[0] });
+  else if (tab === 1) panel = h(TradingApp, { data: data.trading, interval: opts.interval, loading, error, width: termW, sbRef: sbRefs?.[1] });
+  else panel = h(OcApp, { data: data.oc, days: ocDays || 7, interval: opts.interval, loading, error, width: termW, heatTrend: data.heat, sbRef: sbRefs?.[2] });
 
   return h(
     "box",
@@ -182,6 +182,7 @@ export async function runUnified(opts = {}) {
   // 切到 Trading／OC 分頁時就不用等冷連線與子服務啟動。
   fetchAll({ hl: opts.hl, sol: opts.sol }).catch(() => {});
   fetchStats(opts.ocDays || 7).catch(() => {});
+  fetchStats(90).catch(() => {});
   const ctx = { refresh: null };
 
   const root = createRoot(renderer);
@@ -212,6 +213,8 @@ export function UnifiedFrame({ renderer, opts = {}, registerRefresh, getRefresh 
   const [ocDays, setOcDays] = useState(opts.ocDays || 7);
   const tabRef = useRef(tab);
   tabRef.current = tab;
+  // 每頁一個 scrollbox ref（PgDn/j/k 捲動整頁；ref 由各 app 掛到外層 scrollbox）
+  const sbRefs = [useRef(null), useRef(null), useRef(null)];
   useKeyboard((key) => {
     const n = (key.name || "").toLowerCase();
     if (n === "q" || (key.ctrl && n === "c")) {
@@ -230,7 +233,15 @@ export function UnifiedFrame({ renderer, opts = {}, registerRefresh, getRefresh 
     } else if (n === "d" && tabRef.current === 2) {
       // OC 頁面內切換統計週期：1d → 7d → 30d → all(-1) 循環
       setOcDays((d) => (d === 1 ? 7 : d === 7 ? 30 : d === 30 ? -1 : 1));
+    } else if (n === "pagedown" || n === "page-down" || n === "j") {
+      sbRefs[tabRef.current]?.current?.scrollBy(12);
+    } else if (n === "pageup" || n === "page-up" || n === "k") {
+      sbRefs[tabRef.current]?.current?.scrollBy(-12);
+    } else if (n === "home") {
+      sbRefs[tabRef.current]?.current?.scrollTo(0);
+    } else if (n === "end") {
+      sbRefs[tabRef.current]?.current?.scrollTo(1e9);
     }
   });
-  return h(Root, { opts, registerRefresh, tab, setTab, ocDays, renderer });
+  return h(Root, { opts, registerRefresh, tab, setTab, ocDays, renderer, sbRefs });
 }

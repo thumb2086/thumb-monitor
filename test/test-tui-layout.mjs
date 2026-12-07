@@ -2,7 +2,7 @@
 import { testRender } from "@opentui/react/test-utils";
 import React from "react";
 import fs from "node:fs";
-import { UnifiedFrame } from "./src/tui/index.mjs";
+import { UnifiedFrame } from "../src/tui/index.mjs";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const h = React.createElement;

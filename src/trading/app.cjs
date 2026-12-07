@@ -84,7 +84,7 @@ function clock(ts) {
 }
 
 /** 一個帶標題的方塊。 */
-function Panel({ title, flex = 1, children, style }) {
+function Panel({ title, flex = 0, children, style }) {
   return h(
     "box",
     {
@@ -116,13 +116,17 @@ function Row({ label, value, valueFg, labelFg = C.dim }) {
   );
 }
 
-function App({ data, interval, loading, error, width = 100 }) {
+function App({ data, interval, loading, error, width = 100, sbRef }) {
   const hyper = data?.hyper || {};
   const sol = data?.solana || {};
   const stats = hyper.stats || {};
   const positions = hyper.positions || [];
   const acct = hyper.account || {};
-  const fills = (hyper.fills || []).slice().sort((a, b) => (b.time || 0) - (a.time || 0)).slice(0, 8);
+  const fills = (hyper.fills || []).slice().sort((a, b) => (b.time || 0) - (a.time || 0));
+
+  // 捲動 ref 由 Root 傳入（UnifiedFrame 統一處理 PgDn/j/k 捲動鍵）；單獨渲染時用本地 ref
+  const localSb = React.useRef(null);
+  const scrRef = sbRef || localSb;
 
   const unreal = positions.reduce((s, p) => s + (p.uPnl || 0), 0);
   // 面板可用寬度：多欄列一律改單一 text 定寬排版（不用 flex space-between，否則每列內容寬不同、欄位左右漂移）；
@@ -145,6 +149,13 @@ function App({ data, interval, loading, error, width = 100 }) {
         loading ? "抓取中…" : error ? `部分失敗: ${error}` : `更新 ${clock(data?.at)} · 每 ${interval}s · 真實資料`
       )
     ),
+
+    // 頁面捲動：全部面板包進 scrollbox，面板自然高度、長列表全量渲染；
+    // 超出終端高度時用 PgDn/PgUp 或 j/k 捲動整頁（不再只顯示前 8 筆、底部被裁）
+    h(
+      "scrollbox",
+      { ref: scrRef, style: { flexGrow: 1, flexShrink: 1 }, verticalScrollbarOptions: { showArrows: false } },
+      h("box", { style: { flexDirection: "column", flexGrow: 1, flexShrink: 0 } },
 
     // 帳戶總覽（單欄 label:值：左右兩欄無間隔時左欄的值會與右欄標籤黏在一起，改單欄避免碰撞）
     h(
@@ -291,12 +302,14 @@ function App({ data, interval, loading, error, width = 100 }) {
             })
           )
     ),
+      )
+    ),
 
     // 底部
     h(
       "box",
       { style: { flexDirection: "row", justifyContent: "space-between", paddingLeft: 1, paddingRight: 1 } },
-      h("text", { fg: C.dim }, "q 離開 · r 立即重抓"),
+      h("text", { fg: C.dim }, "q 離開 · r 立即重抓 · PgDn/jk 捲動"),
       h("text", { fg: C.dim }, "唯讀 · 不持私鑰 · 不下單")
     )
   );

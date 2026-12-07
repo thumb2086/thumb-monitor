@@ -79,7 +79,7 @@ function clock(ts) {
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
-function Panel({ title, flex = 1, children, style }) {
+function Panel({ title, flex = 0, children, style }) {
   return h(
     "box",
     {
@@ -110,7 +110,7 @@ function Row({ label, value, valueFg, labelFg = C.dim }) {
   );
 }
 
-function App({ data, days, interval, loading, error, width = 100 }) {
+function App({ data, days, interval, loading, error, width = 100, heatTrend, sbRef }) {
   const d = data?.data || {};
   const ov = d.overview || {};
   const cost = d.cost || {};
@@ -118,10 +118,16 @@ function App({ data, days, interval, loading, error, width = 100 }) {
   const trend = data?.trend || null;
   const has = !!data?.ok && !!d.overview;
   const totalTok = (cost.input || 0) + (cost.output || 0) + (cost.reasoning || 0) + (cost.cacheRead || 0);
+  const totalAll = totalTok + (cost.cacheWrite || 0);
+  const totalCost = cost.total || 0;
   const cacheShare = totalTok > 0 ? (cost.cacheRead / totalTok) * 100 : null;
   // 面板可用寬度（扣邊框與 padding 保底）：模型列名稱欄與趨勢長條依此動態縮，整列不換行，
   // 否則單列 text 換行會讓 OpenTUI 差分渲染行號錯位，長時間運行後畫面變亂碼甚至消失。
   const innerW = Math.max(24, (Number(width) || 100) - 6);
+
+  // 捲動 ref 由 Root 傳入（UnifiedFrame 統一處理 PgDn/j/k 捲動鍵）；單獨渲染時用本地 ref
+  const localSb = React.useRef(null);
+  const scrRef = sbRef || localSb;
   const BARS = "▁▂▃▄▅▆▇█";
 
   return h(
@@ -144,6 +150,12 @@ function App({ data, days, interval, loading, error, width = 100 }) {
       )
     ),
 
+    // 頁面捲動：全部面板包進 scrollbox，面板自然高度、模型全量渲染，超出終端高度時捲動整頁
+    h(
+      "scrollbox",
+      { ref: scrRef, style: { flexGrow: 1, flexShrink: 1 }, verticalScrollbarOptions: { showArrows: false } },
+      h("box", { style: { flexDirection: "column", flexGrow: 1, flexShrink: 0 } },
+
     // 總覽（單欄 label:值：避免多欄擠壓時 CJK 寬度誤算造成互相壓住）
     h(
       Panel,
@@ -161,7 +173,13 @@ function App({ data, days, interval, loading, error, width = 100 }) {
               label: "省下(估算)",
               value: cost.savedTotal != null ? usd(cost.savedTotal, 2) : "—",
               valueFg: C.green,
-            })
+            }),
+            h(Row, {
+              label: "省下佔比",
+              value: cost.marketTotal > 0 && cost.savedTotal != null ? `${((cost.savedTotal / cost.marketTotal) * 100).toFixed(1)}%` : "—",
+              valueFg: C.green,
+            }),
+            h(Row, { label: "市價總額", value: cost.marketTotal != null ? usd(cost.marketTotal, 0) : "—" })
           )
         : h("text", { fg: C.dim }, data?.loading ? " 首次載入，掃描資料庫中…" : " 無資料")
     ),
@@ -179,9 +197,40 @@ function App({ data, days, interval, loading, error, width = 100 }) {
             h(Row, { label: "Reasoning", value: big(cost.reasoning) }),
             h(Row, { label: "Cache 讀", value: big(cost.cacheRead), valueFg: C.green }),
             h(Row, { label: "Cache 佔比", value: cacheShare != null ? `${cacheShare.toFixed(1)}%` : "—", valueFg: C.green }),
-            h(Row, { label: "均 Token/session", value: big(cost.avgTokensSession) })
+            h(Row, { label: "均 Token/session", value: big(cost.avgTokensSession) }),
+            h(Row, { label: "總 Token（含Cache）", value: big(totalAll), valueFg: C.cyan }),
+            h(Row, { label: "中位 Token/session", value: big(cost.medianTokensSession) }),
+            ...(cost.unpricedTokens > 0 ? [h(Row, { label: "未計價 Token", value: big(cost.unpricedTokens), valueFg: C.red })] : [])
           )
         : h("text", { fg: C.dim }, " —")
+    ),
+
+    // 工具排行（移植自舊 oc-stats Web 元件：前 20 名，長條＋次數＋佔比）
+    h(
+      Panel,
+      { title: `工具排行 (${(d.tools || []).length} 種)` },
+      (d.tools || []).length === 0
+        ? h("text", { fg: C.dim }, " 無資料")
+        : h(
+            "box",
+            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+            ...(() => {
+              const tools = d.tools || [];
+              const mx = Math.max(1, ...tools.map((t) => t.count || 0));
+              const nameW = Math.max(8, Math.min(26, innerW - 34));
+              return tools.slice(0, 20).map((t) => {
+                const filled = Math.max(0, Math.round(((t.count || 0) / mx) * 14));
+                const bar = "█".repeat(filled) + " ".repeat(14 - filled);
+                return h(
+                  "text",
+                  { key: t.name, fg: C.text, wrapMode: "none", truncate: true },
+                  `${padEndDisp(truncDisp(t.name, nameW), nameW)} `,
+                  h("span", { fg: C.cyan }, bar),
+                  ` ${String(comma(t.count)).padStart(7)} ${t.pct != null ? `${Number(t.pct).toFixed(1)}%` : "—"}`
+                );
+              });
+            })()
+          )
     ),
 
     // 模型排行
@@ -193,11 +242,13 @@ function App({ data, days, interval, loading, error, width = 100 }) {
         : h(
             "box",
             { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
-            ...models.slice(0, 8).map((m) => {
+            ...models.map((m) => {
               // 單行固定寬度：名稱截齊、訊息數右對齊、花費收尾，整列用同一 text 節點畫，避免 flex 分欄錯位。
               // 名稱欄依可用寬度動態縮；wrapMode none 保底杜絕換行讓渲染錯位（長時間運行後亂碼的主因）。
               const mid = `${String(comma(m.messages)).padStart(8)} 訊息 `;
-              const costStr = usd(m.cost, 4);
+              const share = totalCost > 0 ? (m.cost / totalCost) * 100 : 0;
+              // 花費佔比只在夠寬時加（太窄時它會擠壓名稱欄）
+              const costStr = innerW >= 70 ? `${usd(m.cost, 4)} (${share > 0 && share < 0.05 ? "<0.1" : share.toFixed(1)}%)` : usd(m.cost, 4);
               const nameW = Math.max(10, Math.min(56, innerW - 2 - vw(mid) - vw(costStr)));
               const name = padEndDisp(truncDisp(m.name, nameW), nameW);
               return h(
@@ -220,11 +271,14 @@ function App({ data, days, interval, loading, error, width = 100 }) {
             "box",
             { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
             ...(() => {
-              const s = [...(trend.sessions || [])].reverse().slice(-14);
-              const c = [...(trend.cost || [])].reverse().slice(-14);
-              const lab = [...(trend.labels || [])].reverse().slice(-14);
+              const s = [...(trend.sessions || [])].reverse().slice(-21);
+              const c = [...(trend.cost || [])].reverse().slice(-21);
+              const cr = [...(trend.cacheRead || [])].reverse().slice(-21);
+              const lab = [...(trend.labels || [])].reverse().slice(-21);
               const mx = Math.max(1, ...s);
-              const barW = Math.max(4, Math.min(20, innerW - 27));
+              // 寬度夠時加每日 Cache 讀段（移植自舊 Web 趨勢圖的 cache 面板）
+              const showCache = innerW >= 92;
+              const barW = Math.max(4, Math.min(20, innerW - (showCache ? 44 : 27)));
               return s.map((v, i) => {
                 // 長條依可用寬度縮放（實心 █＋空白補齊），日期／會話數／花費同行單一 text，欄位永遠對齊。
                 const filled = Math.max(0, Math.round((v / mx) * barW));
@@ -234,18 +288,64 @@ function App({ data, days, interval, loading, error, width = 100 }) {
                   { key: String(i), fg: C.text, wrapMode: "none", truncate: true },
                   `${lab[i] || "—"} `,
                   h("span", { fg: C.cyan }, bar),
-                  ` ${String(comma(v)).padStart(4)} 會話 ${usd(c[i], 4).padStart(9)}`
+                  ` ${String(comma(v)).padStart(4)} 會話 ${usd(c[i], 4).padStart(9)}`,
+                  ...(showCache ? [h("span", { fg: C.dim }, ` cache ${big(cr[i])}`)] : [])
                 );
               });
             })()
           )
     ),
 
+    // 活躍熱圖（近 90 天，移植自舊 oc-stats Web 日曆熱圖）：7 列週一~週日 × 週欄，字元濃淡表示當日 sessions
+    ...(heatTrend && (heatTrend.dates || []).length
+      ? [
+          h(
+            Panel,
+            { title: "活躍熱圖 (近90天)" },
+            h(
+              "box",
+              { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+              ...(() => {
+                const byDate = {};
+                (heatTrend.dates || []).forEach((dt, i) => { byDate[dt] = (heatTrend.sessions || [])[i] || 0; });
+                const dates = [...(heatTrend.dates || [])].reverse();
+                const max = Math.max(1, ...(heatTrend.sessions || []));
+                const lvl = (v) => (v <= 0 ? 0 : v / max <= 0.2 ? 1 : v / max <= 0.45 ? 2 : v / max <= 0.7 ? 3 : 4);
+                const CH = ["░", "▒", "▓", "█", "█"];
+                const FG = [C.dim, "#2563eb", "#38bdf8", "#7dd3fc", "#e0f2fe"];
+                const dow = (dt) => (new Date(dt + "T00:00:00").getDay() + 6) % 7;
+                const off = dates.length ? dow(dates[0]) : 0;
+                const weeks = Math.ceil((off + dates.length) / 7);
+                const wd = ["一", "二", "三", "四", "五", "六", "日"];
+                const rows = [];
+                for (let r = 0; r < 7; r++) {
+                  const cells = [];
+                  for (let w = 0; w < weeks; w++) {
+                    const i = w * 7 + r - off;
+                    if (i < 0 || i >= dates.length) cells.push(h("span", { fg: C.dim }, " "));
+                    else {
+                      const v = byDate[dates[i]] || 0;
+                      cells.push(h("span", { fg: FG[lvl(v)] }, CH[lvl(v)]));
+                    }
+                  }
+                  rows.push(h("text", { key: `hw${r}`, fg: C.text, wrapMode: "none", truncate: true }, `${wd[r]} `, ...cells));
+                }
+                const active = dates.filter((dt) => (byDate[dt] || 0) > 0).length;
+                rows.push(h("text", { key: "hsum", fg: C.dim, wrapMode: "none", truncate: true }, `有活動 ${active} 天 · 最高 ${comma(max)} sessions/日 · ${dates[0] || ""} → ${dates[dates.length - 1] || ""}`));
+                return rows;
+              })()
+            )
+          ),
+        ]
+      : []),
+      )
+    ),
+
     // 底部
     h(
       "box",
       { style: { flexDirection: "row", justifyContent: "space-between", paddingLeft: 1, paddingRight: 1 } },
-      h("text", { fg: C.dim }, "q 離開 · r 立即重抓 · ←/→ 或 Tab 切分頁 · [d] OC 換週期"),
+      h("text", { fg: C.dim }, "q 離開 · r 立即重抓 · ←/→ 或 Tab 切分頁 · [d] OC 換週期 · PgDn/jk 捲動"),
       h("text", { fg: C.dim }, "唯讀 · 資料源 opencode.db")
     )
   );
