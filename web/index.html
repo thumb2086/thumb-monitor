@@ -111,6 +111,9 @@
 
   /* ---------- panels ---------- */
   .grid{display:grid; gap:12px}
+  /* 讓每頁最後一個區塊佔滿剩餘高度，避免內容結束後下方一大片空白 */
+  #view{flex:1; display:flex; flex-direction:column; min-height:0}
+  #view > .grid:last-child{flex:1; grid-auto-rows:minmax(min-content,1fr)}
   .grid.two{grid-template-columns:1.35fr 1fr}
   .grid.even{grid-template-columns:1fr 1fr}
   .panel{
@@ -278,14 +281,12 @@
     const p = s.pool || {};
     const pearl = s.pearl || {};
     const totalTh = gpus.reduce((a, g) => a + (g.hashrateTh || 0), 0) || (m.hashrate1m ? m.hashrate1m / 1e12 : 0);
-    const thr = p.threshold || s.threshold || 0;
     const bal = p.balance || 0;
-    const prog = thr > 0 ? Math.min(100, (bal / thr) * 100) : 0;
 
     const kp = [
       kpi("總算力", `${totalTh.toFixed(2)}<small>TH/s</small>`, m.algorithm ? esc(m.algorithm) : "—"),
       kpi("接受 Shares", nf(m.accepted), m.rejected != null ? `拒絕 ${nf(m.rejected)}` : "—"),
-      kpi("池餘額", `${nf(bal, 4)}<small>${esc(s.coin || "")}</small>`, thr ? `門檻 ${nf(thr, 2)} · ${pct(prog, 0)}` : "—"),
+      kpi("池餘額", `${nf(bal, 4)}<small>${esc(s.coin || "")}</small>`, p.autoWithdraw ? `<span class="up">自動出金</span>` : "手動出金"),
       kpi("Pearl 高度", nf(pearl.blockHeight), pearl.inSync ? `<span class="up">同步</span>` : `<span class="down">落後</span>`),
       kpi("GPU", nf(gpus.length), m.rigName ? esc(m.rigName) : "本機"),
     ].join("");
@@ -308,10 +309,14 @@
       : empty("未偵測到 GPU（需 nvidia-smi）");
 
     const assets = (s.assets || []).map((a) => {
-      const amt = parseFloat(a.amount || "0"), min = parseFloat(a.min_withdrawal_threshold || "0");
+      const amt = parseFloat(a.amount || "0");
+      const min = parseFloat(a.threshold ?? a.min_withdrawal_threshold ?? "0");
       const pr = min > 0 ? Math.min(100, (amt / min) * 100) : 0;
+      const net = a.network ? ` <span class="mono muted">${esc(a.network)}</span>` : "";
+      const main = a.main ? ` <span class="mono muted">主幣</span>` : "";
+      const auto = a.autoWithdraw ? ` <span class="badge">自動</span>` : "";
       return `<tr>
-        <td class="coin">${esc(a.coin)}</td>
+        <td class="coin">${esc(a.coin)}${main}${net}${auto}</td>
         <td class="r mono">${nf(amt, 6)}</td>
         <td class="r mono muted">${min ? nf(min, 4) : "—"}</td>
         <td class="r" style="width:34%"><div class="rowmeter"><span class="bar"><i style="width:${pr}%;--bar:var(--mine)"></i></span><span class="mono muted">${pct(pr, 0)}</span></div></td>
@@ -322,17 +327,27 @@
       p.workersTotal != null ? `${p.workersOnline}/${p.workersTotal} workers` : "",
       (s.assets && s.assets.length) ? `<table><thead><tr><th>幣種</th><th class="r">數量</th><th class="r">門檻</th><th class="r">進度</th><th class="r">獎勵比</th></tr></thead><tbody>${assets}</tbody></table>` : empty("無資產資料（需 unMineable 憑證）"));
 
-    const evs = (s.events && s.events.events) || [];
+    // 事件有兩種回傳形狀：demo 的 {events:[...]}、unMineable 的 {list:[{event,data:{coins}}],count}。
+    // 且 reward 事件本身不帶金額，只有真的出金具備 data.coins。
+    const rawEv = s.events || {};
+    const evList = Array.isArray(rawEv) ? rawEv : rawEv.events || rawEv.list || [];
+    const evCount = Array.isArray(rawEv) ? evList.length : rawEv.count || evList.length;
+    const evs = evList.map((e) => {
+      const d = e.data || {};
+      const amt = e.amount != null ? e.amount : d.amount;
+      const coins = typeof d.coins === "string" ? d.coins.trim() : "";
+      const ts = Number(e.timestamp || 0);
+      return { type: e.event || e.type || "event", ts: ts > 1e11 ? ts : ts * 1000, coin: e.coin || coins, amount: amt == null ? null : Number(amt) };
+    }).filter((e) => e.amount != null && e.amount > 0);
     const feed = evs.length ? `<ul class="feed">${evs.slice(0, 8).map((e) =>
-      `<li><span class="badge">${esc(e.type || "event")}</span><span class="t">${clock(e.timestamp * 1000)}</span><span class="muted">${esc(e.coin || "")}</span><span class="amt up">+${nf(e.amount, 6)}</span></li>`
-    ).join("")}</ul>` : empty("尚無事件");
+      `<li><span class="badge">${esc(e.type)}</span><span class="t">${clock(e.ts)}</span><span class="muted">${esc(e.coin || "")}</span><span class="amt up">+${nf(e.amount, 6)}</span></li>`
+    ).join("")}</ul>` : empty(evCount ? `目前無出金記錄（未達門檻）· 獎勵結算 ${evCount} 筆，每 5 分鐘一筆` : "尚無事件");
 
     const poolBody = `<div style="padding:14px">
       <div style="display:flex;justify-content:space-between;align-items:baseline">
         <div class="num" style="font-size:24px;font-weight:600">${nf(bal, 4)} <small class="muted" style="font-size:12px">${esc(s.coin || "")}</small></div>
-        <div class="mono muted" style="font-size:12px">門檻 ${nf(thr, 2)}</div>
+        <div class="mono muted" style="font-size:12px">${p.autoWithdraw ? "自動出金" : "手動出金"}</div>
       </div>
-      <div class="meter"><i style="width:${prog}%"></i></div>
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:14px">
         <div><div class="k" style="color:var(--faint);font-size:10.5px">24H</div><div class="num" style="margin-top:3px">${nf(p.rewarded24h, 4)}</div></div>
         <div><div class="k" style="color:var(--faint);font-size:10.5px">7D</div><div class="num" style="margin-top:3px">${nf(p.rewarded7d, 4)}</div></div>
@@ -599,7 +614,7 @@
     else if (e.key === "r" || e.key === "R") { load(state.tab); }
   });
 
-  // auto refresh（只更新目前分頁，不干擾其他分頁的快取）
+  // auto refresh（只更新目前分頁，不影響其他分頁的快取）
   setInterval(() => { if (!document.hidden) load(state.tab, { silent: true }); }, 10000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) load(state.tab, { silent: true }); });
 

@@ -16,6 +16,7 @@ const {
   getWorkers,
   getEvents,
   getAssets,
+  getWithdrawSettings,
   getPearlStatus,
 } = require("./pool.js");
 
@@ -151,9 +152,9 @@ async function fetchMining(opts = {}) {
       paid: 0,
     };
     assets = [
-      { coin, amount: "24.2804", reward_ratio: "0.9", is_active: true, min_withdrawal_threshold: threshold },
-      { coin: "LTC", amount: "0.0004", reward_ratio: "0.1", is_active: true, min_withdrawal_threshold: 0.00075 },
-      { coin: "USDT", amount: "0.2438", reward_ratio: "0", is_active: true, min_withdrawal_threshold: 1.5 },
+      { coin, amount: "24.2804", reward_ratio: "0.9", is_active: true, main: true, network: coin, min_withdrawal_threshold: threshold },
+      { coin: "LTC", amount: "0.0004", reward_ratio: "0.1", is_active: true, network: "LTC", min_withdrawal_threshold: 0.00075 },
+      { coin: "USDT", amount: "0.2438", reward_ratio: "0", is_active: true, network: "TRX", autoWithdraw: true, min_withdrawal_threshold: 1.5 },
     ];
     events = {
       events: [
@@ -168,17 +169,58 @@ async function fetchMining(opts = {}) {
       getEvents(creds, 1).catch(() => null),
       getAssets(creds).catch(() => null),
     ]);
+    // 出金門檻是「每幣 × 每個已存地址」各自設定，/assets 的
+    // min_withdrawal_threshold 只是該幣的網路最低值（例如 USDT 在 TRX 是 1.5），
+    // 實際套用要看 /assets/{coin}/withdraw/address 的 payment_threshold。
+    const liveCoins = [coin, ...(as || []).map((a) => a.coin)];
+    const wds = await Promise.all(
+      liveCoins.map((c) => getWithdrawSettings(creds, c).catch(() => null)),
+    );
+    const withdrawByCoin = {};
+    liveCoins.forEach((c, i) => {
+      if (wds[i]) withdrawByCoin[c] = wds[i];
+    });
+    const liveThreshold = withdrawByCoin[coin]
+      ? parseFloat(withdrawByCoin[coin].payment_threshold || "0")
+      : 0;
     if (stats) {
       pool = {
         balance: parseFloat(stats.balance || "0"),
-        threshold,
+        threshold: liveThreshold || threshold,
         rewarded24h: parseFloat(stats.rewarded?.past_24h || "0"),
         rewarded7d: parseFloat(stats.rewarded?.past_7d || "0"),
         paid: parseFloat(stats.paid || "0"),
+        autoWithdraw: !!withdrawByCoin[coin]?.auto_withdraw,
       };
     }
     events = ev;
-    assets = as;
+    // 每幣只有一個出金門檻（已存地址的 payment_threshold）；主幣 DOGE 比照
+    // 其他幣併入同一張資產表，不在礦池面板另外顯示一條獨立進度。
+    const dogeW = withdrawByCoin[coin];
+    assets = [
+      {
+        coin,
+        amount: String(stats ? stats.balance || "0" : "0"),
+        reward_ratio: null,
+        is_active: true,
+        main: true,
+        threshold: liveThreshold || threshold,
+        network: dogeW?.network || coin,
+        autoWithdraw: !!dogeW?.auto_withdraw,
+      },
+      ...(as || [])
+        .filter((a) => a.coin !== coin)
+        .map((a) => {
+          const w = withdrawByCoin[a.coin];
+          const live = w ? parseFloat(w.payment_threshold || "0") : 0;
+          return {
+            ...a,
+            threshold: live || parseFloat(a.min_withdrawal_threshold || "0"),
+            network: w?.network || a.network || null,
+            autoWithdraw: !!w?.auto_withdraw,
+          };
+        }),
+    ];
     if (workers && Array.isArray(workers.workers)) {
       pool.workersOnline = workers.workers.filter((w) => w.online).length;
       pool.workersTotal = workers.workers.length;
