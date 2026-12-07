@@ -1,6 +1,6 @@
 {
   "name": "thumb-monitor",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "三合一終端機/Web 監控面板：GPU 挖礦 (SRBMiner/unMineable) · 交易 (Hyperliquid/Solana) · opencode 用量統計 (OC Stats)。",
   "keywords": [
     "mining",
@@ -52,8 +52,8 @@
     "check": "node --check bin/thumb-monitor.js && node --check src/web/server.js && node --check src/mining/data.cjs && node --check src/tui/ocstats-app.cjs && node --check src/ocstats/server.js"
   },
   "dependencies": {
-    "@opentui/core": "^0.9.13",
-    "@opentui/react": "^0.9.13",
+    "@opentui/core": "^0.9.15",
+    "@opentui/react": "^0.9.15",
     "better-sqlite3": "^13.0.3",
     "react": "^19.3.1"
   },
@@ -63,3 +63,4 @@
     "darwin"
   ]
 }
+
