@@ -135,6 +135,14 @@ const server = http.createServer(async (req, res) => {
 
 startOc();
 
+// 預熱上游連線（TLS／連線池）：伺服器剛啟動時先各打一輪，
+// 使用者第一次開頁面就不必等冷連線；失敗不影響服務。
+function warmup() {
+  import("../trading/api.mjs").then((m) => m.fetchAll({})).catch(() => {});
+  try { require("../mining/data.cjs").fetchMining({}).catch(() => {}); } catch (_) {}
+}
+warmup();
+
 server.listen(PORT, () => {
   console.log(`thumb-monitor web → http://127.0.0.1:${PORT}  (oc-stats 子服務 :${OC_PORT})`);
 });

@@ -99,47 +99,28 @@ async function fetchMining(opts = {}) {
 
   const creds = demo ? null : loadCredentials({ apiKey, apiSecret });
 
-  // --- GPU ---
-  const gpus = demo ? demoGpu() : await queryGpus();
+  // --- GPU（與礦機／Pearl／礦池探測並行） ---
+  const gpusPromise = demo ? Promise.resolve(demoGpu()) : queryGpus();
 
-  // --- Miner ---
-  let miner = null;
-  if (demo) {
-    miner = demoMiner(coin);
-  } else {
-    miner = await querySrbmizerStats({ port: srbminerPort });
-    if (!miner) miner = await queryXmrigStats({ port: xmrigPort });
-  }
+  // --- Miner（與 GPU／Pearl／礦池並行探測） ---
+  const minerPromise = (async () => {
+    if (demo) return demoMiner(coin);
+    const m = await querySrbmizerStats({ port: srbminerPort });
+    return m || queryXmrigStats({ port: xmrigPort });
+  })();
 
-  // 把 per-GPU 算力對到 nvidia-smi 的 GPU 序列
-  let gpuRows;
-  if (miner && miner.perGpuHashrateHs && Object.keys(miner.perGpuHashrateHs).length > 0) {
-    const keys = Object.keys(miner.perGpuHashrateHs).sort(
-      (a, b) => parseInt(a.replace(/\D/g, ""), 10) - parseInt(b.replace(/\D/g, ""), 10)
-    );
-    gpuRows = gpus.map((g, i) => {
-      const k = keys[i];
-      const hs = k != null ? miner.perGpuHashrateHs[k] : null;
-      return { ...g, hashrateTh: hs != null ? hs / 1e12 : null };
-    });
-  } else if (miner && miner.hashrate1m) {
-    const per = miner.hashrate1m / 1e12 / Math.max(gpus.length, 1);
-    gpuRows = gpus.map((g) => ({ ...g, hashrateTh: per }));
-  } else {
-    gpuRows = gpus.map((g) => ({ ...g, hashrateTh: null }));
-  }
-
-  // --- Pearl 網路 ---
-  const pearl = demo
-    ? {
+  // --- Pearl 網路（並行探測） ---
+  const pearlPromise = demo
+    ? Promise.resolve({
         blockHeight: 137839 + Math.floor((Date.now() % 3600000) / 120000),
         difficulty: 51798493 + Math.random() * 1000,
         lastBlockTime: new Date().toISOString(),
         inSync: true,
-      }
-    : await getPearlStatus();
+      })
+    : getPearlStatus();
 
-  // --- 池 / 資產 / 事件 ---
+  // --- 池 / 資產 / 事件（與 GPU／礦機／Pearl 探測並行） ---
+  const poolPackPromise = (async () => {
   let pool = {};
   let events = null;
   let assets = null;
@@ -163,20 +144,31 @@ async function fetchMining(opts = {}) {
       ],
     };
   } else if (creds) {
+    const mainWdPromise = getWithdrawSettings(creds, coin).catch(() => null);
+    const asPromise = getAssets(creds).catch(() => null);
+    // 資產清單一回來就先發其餘幣別的出金設定，與 stats／workers／events 並行等待，
+    // 不等整批第一階段全部完成才發第二批。
+    const othersPromise = asPromise.then((as0) =>
+      Promise.all(
+        [...new Set((as0 || []).map((a) => a.coin).filter((c) => c !== coin))].map((c) =>
+          getWithdrawSettings(creds, c).catch(() => null)
+        )
+      )
+    );
     const [stats, workers, ev, as] = await Promise.all([
       getCoinStats(creds, coin).catch(() => null),
       getWorkers(creds, "page=1").catch(() => null),
       getEvents(creds, 1).catch(() => null),
-      getAssets(creds).catch(() => null),
+      asPromise,
     ]);
     // 出金門檻是「每幣 × 每個已存地址」各自設定，/assets 的
     // min_withdrawal_threshold 只是該幣的網路最低值（例如 USDT 在 TRX 是 1.5），
     // 實際套用要看 /assets/{coin}/withdraw/address 的 payment_threshold。
-    const liveCoins = [coin, ...(as || []).map((a) => a.coin)];
-    const wds = await Promise.all(
-      liveCoins.map((c) => getWithdrawSettings(creds, c).catch(() => null)),
-    );
+    const liveCoins = [...new Set((as || []).map((a) => a.coin).filter((c) => c !== coin))];
+    const wds = await othersPromise;
     const withdrawByCoin = {};
+    const mainWd = await mainWdPromise;
+    if (mainWd) withdrawByCoin[coin] = mainWd;
     liveCoins.forEach((c, i) => {
       if (wds[i]) withdrawByCoin[c] = wds[i];
     });
@@ -225,6 +217,29 @@ async function fetchMining(opts = {}) {
       pool.workersOnline = workers.workers.filter((w) => w.online).length;
       pool.workersTotal = workers.workers.length;
     }
+  }
+  return { pool, events, assets };
+  })();
+
+  const [gpus, miner, pearl, poolPack] = await Promise.all([gpusPromise, minerPromise, pearlPromise, poolPackPromise]);
+  const { pool, events, assets } = poolPack;
+
+  // 把 per-GPU 算力對到 nvidia-smi 的 GPU 序列
+  let gpuRows;
+  if (miner && miner.perGpuHashrateHs && Object.keys(miner.perGpuHashrateHs).length > 0) {
+    const keys = Object.keys(miner.perGpuHashrateHs).sort(
+      (a, b) => parseInt(a.replace(/\D/g, ""), 10) - parseInt(b.replace(/\D/g, ""), 10)
+    );
+    gpuRows = gpus.map((g, i) => {
+      const k = keys[i];
+      const hs = k != null ? miner.perGpuHashrateHs[k] : null;
+      return { ...g, hashrateTh: hs != null ? hs / 1e12 : null };
+    });
+  } else if (miner && miner.hashrate1m) {
+    const per = miner.hashrate1m / 1e12 / Math.max(gpus.length, 1);
+    gpuRows = gpus.map((g) => ({ ...g, hashrateTh: per }));
+  } else {
+    gpuRows = gpus.map((g) => ({ ...g, hashrateTh: null }));
   }
 
   return {

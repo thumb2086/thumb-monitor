@@ -138,6 +138,10 @@ export async function runUnified(opts = {}) {
   const renderer = await createCliRenderer({ exitOnCtrlC: true, backgroundColor: C.bg });
   // 同時啟動 Web 面板（預設 4868；--web=false 可關）
   if (opts.web !== false) startWeb(opts.webPort || 4868);
+  // 預熱其他分頁的資料源（不等待結果）：先建立上游連線、拉起 OC 子服務，
+  // 切到 Trading／OC 分頁時就不用等冷連線與子服務啟動。
+  fetchAll({ hl: opts.hl, sol: opts.sol }).catch(() => {});
+  fetchStats(opts.ocDays || 7).catch(() => {});
   const ctx = { refresh: null };
 
   const root = createRoot(renderer);
