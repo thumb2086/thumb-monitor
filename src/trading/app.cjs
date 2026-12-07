@@ -80,8 +80,8 @@ function Row({ label, value, valueFg, labelFg = C.dim }) {
   return h(
     "box",
     { style: { flexDirection: "row", justifyContent: "space-between" } },
-    h("text", { fg: labelFg }, label),
-    h("text", { fg: valueFg || C.text }, value)
+    h("text", { fg: labelFg, wrapMode: "none", truncate: true }, label),
+    h("text", { fg: valueFg || C.text, wrapMode: "none", truncate: true }, value)
   );
 }
 
@@ -150,14 +150,14 @@ function App({ data, interval, loading, error }) {
                 { key: p.coin, style: { flexDirection: "row", justifyContent: "space-between" } },
                 h(
                   "text",
-                  { fg: p.side === "LONG" ? C.green : C.red },
+                  { fg: p.side === "LONG" ? C.green : C.red, wrapMode: "none", truncate: true },
                   `${p.side === "LONG" ? "▲" : "▼"} ${p.coin} ${p.leverage ? p.leverage + "x" : ""}`
                 ),
-                h("text", { fg: C.text }, `量 ${p.size} @ ${usd(p.entry)}`),
-                h("text", { fg: C.dim }, `現 ${usd(p.mark)}`),
-                h("text", { fg: pnlColor(p.uPnl) }, `未實現 ${money(p.uPnl, 3)}`),
-                h("text", { fg: pnlColor(p.roe) }, `ROE ${pct(p.roe)}`),
-                h("text", { fg: C.dim }, `清算 ${p.liq ? usd(p.liq, 0) : "—"}`)
+                h("text", { fg: C.text, wrapMode: "none", truncate: true }, `量 ${p.size} @ ${usd(p.entry)}`),
+                h("text", { fg: C.dim, wrapMode: "none", truncate: true }, `現 ${usd(p.mark)}`),
+                h("text", { fg: pnlColor(p.uPnl), wrapMode: "none", truncate: true }, `未實現 ${money(p.uPnl, 3)}`),
+                h("text", { fg: pnlColor(p.roe), wrapMode: "none", truncate: true }, `ROE ${pct(p.roe)}`),
+                h("text", { fg: C.dim, wrapMode: "none", truncate: true }, `清算 ${p.liq ? usd(p.liq, 0) : "—"}`)
               )
             )
           )
@@ -195,9 +195,9 @@ function App({ data, interval, loading, error }) {
                 h(
                   "box",
                   { key: c.coin, style: { flexDirection: "row", justifyContent: "space-between" } },
-                  h("text", { fg: C.text }, c.coin),
-                  h("text", { fg: C.dim }, `${c.fills} 筆 · 費 ${usd(c.fees)}`),
-                  h("text", { fg: pnlColor(c.realized) }, usd(c.realized))
+                  h("text", { fg: C.text, wrapMode: "none", truncate: true }, c.coin),
+                  h("text", { fg: C.dim, wrapMode: "none", truncate: true }, `${c.fills} 筆 · 費 ${usd(c.fees)}`),
+                  h("text", { fg: pnlColor(c.realized), wrapMode: "none", truncate: true }, usd(c.realized))
                 )
               )
             )
@@ -219,13 +219,13 @@ function App({ data, interval, loading, error }) {
               return h(
                 "box",
                 { key: `${f.time}-${f.tid}`, style: { flexDirection: "row", justifyContent: "space-between" } },
-                h("text", { fg: C.dim }, `${hh}:${mm}`),
-                h("text", { fg: C.text }, String(f.coin || "").replace(/^xyz:/, "")),
-                h("text", { fg: f.side === "B" ? C.green : C.red }, f.side === "B" ? "BUY " : "SELL"),
-                h("text", { fg: C.dim }, f.dir || ""),
-                h("text", { fg: C.text }, usd(parseFloat(f.px), 2)),
-                h("text", { fg: C.dim }, String(parseFloat(f.sz))),
-                h("text", { fg: pnlColor(cp) }, cp ? money(cp, 3) : "—")
+                h("text", { fg: C.dim, wrapMode: "none", truncate: true }, `${hh}:${mm}`),
+                h("text", { fg: C.text, wrapMode: "none", truncate: true }, String(f.coin || "").replace(/^xyz:/, "")),
+                h("text", { fg: f.side === "B" ? C.green : C.red, wrapMode: "none", truncate: true }, f.side === "B" ? "BUY " : "SELL"),
+                h("text", { fg: C.dim, wrapMode: "none", truncate: true }, f.dir || ""),
+                h("text", { fg: C.text, wrapMode: "none", truncate: true }, usd(parseFloat(f.px), 2)),
+                h("text", { fg: C.dim, wrapMode: "none", truncate: true }, String(parseFloat(f.sz))),
+                h("text", { fg: pnlColor(cp), wrapMode: "none", truncate: true }, cp ? money(cp, 3) : "—")
               );
             })
           )
@@ -244,9 +244,9 @@ function App({ data, interval, loading, error }) {
               h(
                 "box",
                 { key: t.mint, style: { flexDirection: "row", justifyContent: "space-between" } },
-                h("text", { fg: C.text }, t.mint ? t.mint.slice(0, 6) + "…" : "?"),
-                h("text", { fg: C.dim }, `${t.amount}`),
-                h("text", { fg: C.text }, usd(t.valueUsd))
+                h("text", { fg: C.text, wrapMode: "none", truncate: true }, t.mint ? t.mint.slice(0, 6) + "…" : "?"),
+                h("text", { fg: C.dim, wrapMode: "none", truncate: true }, `${t.amount}`),
+                h("text", { fg: C.text, wrapMode: "none", truncate: true }, usd(t.valueUsd))
               )
             )
           )

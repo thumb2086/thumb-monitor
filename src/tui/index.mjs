@@ -16,6 +16,8 @@ import { createRoot, useKeyboard } from "@opentui/react";
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -58,6 +60,34 @@ const C = {
   yellow: "#fbbf24",
 };
 
+/**
+ * TUI 執行期間禁止任何輸出印到終端畫面：console 與未捕捉例外一律寫入記錄檔。
+ * 原因：OpenTUI 使用 alternate screen，任何寫入 stdout/stderr 的字都會蓋掉畫面，
+ * 長時間運行後累積成亂碼與畫面消失（2026-12-07 實測回報）。
+ * 記錄檔：~/.thumb-monitor/logs/tui.log（超過 2MB 自動輪替為 tui.log.old）。
+ * 開發時可用 THUMB_MONITOR_KEEP_CONSOLE=1 恢復原始行為。
+ */
+function silenceConsoleToLog() {
+  if (process.env.THUMB_MONITOR_KEEP_CONSOLE) return;
+  try {
+    const dir = path.join(os.homedir(), ".thumb-monitor", "logs");
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, "tui.log");
+    try {
+      if (fs.statSync(file).size > 2 * 1024 * 1024) fs.renameSync(file, file + ".old");
+    } catch (_) {}
+    const write = (level, args) => {
+      try {
+        const msg = args.map((a) => (a instanceof Error ? a.stack || a.message : typeof a === "string" ? a : JSON.stringify(a))).join(" ");
+        fs.appendFileSync(file, `[${new Date().toISOString()}] ${level} ${msg}\n`);
+      } catch (_) {}
+    };
+    for (const lvl of ["log", "info", "warn", "error", "debug"]) console[lvl] = (...a) => write(lvl.toUpperCase(), a);
+    process.on("uncaughtException", (e) => write("UNCAUGHT", [e]));
+    process.on("unhandledRejection", (e) => write("UNHANDLED", [e]));
+  } catch (_) {}
+}
+
 const TABS = ["Mining", "Trading", "OC Stats"];
 
 function TabBar({ active }) {
@@ -81,7 +111,7 @@ function TabBar({ active }) {
   );
 }
 
-function Root({ opts, registerRefresh, tab, setTab, ocDays }) {
+function Root({ opts, registerRefresh, tab, setTab, ocDays, renderer }) {
   const [data, setData] = useState({ mining: null, trading: null, oc: null });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -121,10 +151,13 @@ function Root({ opts, registerRefresh, tab, setTab, ocDays }) {
     return () => clearInterval(id);
   }, [refresh, registerRefresh, opts.interval]);
 
+  // 終端寬度每次渲染時現讀 renderer（Root 每次抓資料都會重繪，寬度至遲一個更新週期內跟上 resize）
+  const termW = renderer?.width || 100;
+
   let panel;
-  if (tab === 0) panel = h(MiningApp, { data: data.mining, interval: opts.interval, loading, error });
-  else if (tab === 1) panel = h(TradingApp, { data: data.trading, interval: opts.interval, loading, error });
-  else panel = h(OcApp, { data: data.oc, days: ocDays || 7, interval: opts.interval, loading, error });
+  if (tab === 0) panel = h(MiningApp, { data: data.mining, interval: opts.interval, loading, error, width: termW });
+  else if (tab === 1) panel = h(TradingApp, { data: data.trading, interval: opts.interval, loading, error, width: termW });
+  else panel = h(OcApp, { data: data.oc, days: ocDays || 7, interval: opts.interval, loading, error, width: termW });
 
   return h(
     "box",
@@ -135,6 +168,8 @@ function Root({ opts, registerRefresh, tab, setTab, ocDays }) {
 }
 
 export async function runUnified(opts = {}) {
+  // 先接管所有輸出：TUI 畫面不容許任何字寫入終端（見 silenceConsoleToLog）
+  silenceConsoleToLog();
   // useMouse:false 讓終端保留原生選字／右鍵複製（本 TUI 純鍵盤操作，不需要滑鼠捕獲）
   const renderer = await createCliRenderer({ exitOnCtrlC: true, backgroundColor: C.bg, useMouse: false });
   // 同時啟動 Web 面板（預設 4868；--web=false 可關）
@@ -193,5 +228,5 @@ export function UnifiedFrame({ renderer, opts = {}, registerRefresh, getRefresh 
       setOcDays((d) => (d === 1 ? 7 : d === 7 ? 30 : d === 30 ? -1 : 1));
     }
   });
-  return h(Root, { opts, registerRefresh, tab, setTab, ocDays });
+  return h(Root, { opts, registerRefresh, tab, setTab, ocDays, renderer });
 }

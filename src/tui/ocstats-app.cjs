@@ -105,12 +105,12 @@ function Row({ label, value, valueFg, labelFg = C.dim }) {
   return h(
     "box",
     { style: { flexDirection: "row", justifyContent: "space-between" } },
-    h("text", { fg: labelFg }, label),
-    h("text", { fg: valueFg || C.text }, value)
+    h("text", { fg: labelFg, wrapMode: "none", truncate: true }, label),
+    h("text", { fg: valueFg || C.text, wrapMode: "none", truncate: true }, value)
   );
 }
 
-function App({ data, days, interval, loading, error }) {
+function App({ data, days, interval, loading, error, width = 100 }) {
   const d = data?.data || {};
   const ov = d.overview || {};
   const cost = d.cost || {};
@@ -119,6 +119,9 @@ function App({ data, days, interval, loading, error }) {
   const has = !!data?.ok && !!d.overview;
   const totalTok = (cost.input || 0) + (cost.output || 0) + (cost.reasoning || 0) + (cost.cacheRead || 0);
   const cacheShare = totalTok > 0 ? (cost.cacheRead / totalTok) * 100 : null;
+  // 面板可用寬度（扣邊框與 padding 保底）：模型列名稱欄與趨勢長條依此動態縮，整列不換行，
+  // 否則單列 text 換行會讓 OpenTUI 差分渲染行號錯位，長時間運行後畫面變亂碼甚至消失。
+  const innerW = Math.max(24, (Number(width) || 100) - 6);
   const BARS = "▁▂▃▄▅▆▇█";
 
   return h(
@@ -191,14 +194,17 @@ function App({ data, days, interval, loading, error }) {
             "box",
             { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
             ...models.slice(0, 8).map((m) => {
-              // 單行固定寬度：名稱截齊 44 格、訊息數右對齊、花費收尾，整列用同一 text 節點畫，避免 flex 分欄錯位。
-              const name = padEndDisp(truncDisp(m.name, 56), 56);
+              // 單行固定寬度：名稱截齊、訊息數右對齊、花費收尾，整列用同一 text 節點畫，避免 flex 分欄錯位。
+              // 名稱欄依可用寬度動態縮；wrapMode none 保底杜絕換行讓渲染錯位（長時間運行後亂碼的主因）。
               const mid = `${String(comma(m.messages)).padStart(8)} 訊息 `;
+              const costStr = usd(m.cost, 4);
+              const nameW = Math.max(10, Math.min(56, innerW - 2 - vw(mid) - vw(costStr)));
+              const name = padEndDisp(truncDisp(m.name, nameW), nameW);
               return h(
                 "text",
-                { key: m.name, fg: C.text },
+                { key: m.name, fg: C.text, wrapMode: "none", truncate: true },
                 `${name} ${mid}`,
-                h("span", { fg: C.yellow }, usd(m.cost, 4))
+                h("span", { fg: C.yellow }, costStr)
               );
             })
           )
@@ -218,13 +224,14 @@ function App({ data, days, interval, loading, error }) {
               const c = [...(trend.cost || [])].reverse().slice(-14);
               const lab = [...(trend.labels || [])].reverse().slice(-14);
               const mx = Math.max(1, ...s);
+              const barW = Math.max(4, Math.min(20, innerW - 27));
               return s.map((v, i) => {
-                // 固定 20 格長條（實心 █＋空白補齊），日期／會話數／花費同行單一 text，欄位永遠對齊。
-                const filled = Math.max(0, Math.round((v / mx) * 20));
-                const bar = "█".repeat(filled) + " ".repeat(20 - filled);
+                // 長條依可用寬度縮放（實心 █＋空白補齊），日期／會話數／花費同行單一 text，欄位永遠對齊。
+                const filled = Math.max(0, Math.round((v / mx) * barW));
+                const bar = "█".repeat(filled) + " ".repeat(barW - filled);
                 return h(
                   "text",
-                  { key: String(i), fg: C.text },
+                  { key: String(i), fg: C.text, wrapMode: "none", truncate: true },
                   `${lab[i] || "—"} `,
                   h("span", { fg: C.cyan }, bar),
                   ` ${String(comma(v)).padStart(4)} 會話 ${usd(c[i], 4).padStart(9)}`

@@ -101,17 +101,20 @@ function Row({ label, value, valueFg, labelFg = C.dim }) {
   return h(
     "box",
     { style: { flexDirection: "row", justifyContent: "space-between" } },
-    h("text", { fg: labelFg }, label),
-    h("text", { fg: valueFg || C.text }, value)
+    h("text", { fg: labelFg, wrapMode: "none", truncate: true }, label),
+    h("text", { fg: valueFg || C.text, wrapMode: "none", truncate: true }, value)
   );
 }
 
-function App({ data, interval, loading, error }) {
+function App({ data, interval, loading, error, width = 100 }) {
   const miner = data?.miner || {};
   const pearl = data?.pearl || {};
   const pool = data?.pool || {};
   const gpuRows = data?.gpuRows || [];
   const assets = data?.assets || [];
+  // 面板可用寬度：扣掉邊框 2 格與內容區塊左右 padding 後再保底，任何單列都不超出這個寬度，
+  // 否則單列 text 換行會讓 OpenTUI 差分渲染行號錯位，長時間運行後畫面變亂碼甚至消失。
+  const innerW = Math.max(24, (Number(width) || 100) - 6);
 
   return h(
     "box",
@@ -160,17 +163,27 @@ function App({ data, interval, loading, error }) {
             { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
             ...gpuRows.map((g) => {
               // 單行固定寬度：名稱定寬、數字右對齊，同列同色段用 span，整列不用 flex 分欄。
-              const nameSeg = padEndDisp(truncDisp(`#${g.index} ${g.name}`, 30), 30);
+              // 寬度防護：名稱欄依可用寬度動態縮；太窄時省略 core/mem 段、更窄再省略風扇段；
+              // wrapMode none 保底杜絕換行錯位。
               const seg = (s, w) => String(s).padStart(w);
+              const compact = innerW < 86;
+              const tiny = innerW < 64;
+              const fixedW = tiny ? 37 : compact ? 46 : 68;
+              const nameW = Math.max(10, Math.min(30, innerW - fixedW));
+              const nameSeg = padEndDisp(truncDisp(`#${g.index} ${g.name}`, nameW), nameW);
               return h(
                 "text",
-                { key: g.index, fg: C.text },
+                { key: g.index, fg: C.text, wrapMode: "none", truncate: true },
                 `${nameSeg} `,
                 h("span", { fg: C.green }, seg(g.hashrateTh != null ? `${num(g.hashrateTh, 2)} TH/s` : "—", 10)),
                 h("span", { fg: tempColor(g.tempC) }, ` ${seg(`${num(g.tempC)}°C`, 6)}`),
-                h("span", { fg: C.dim }, ` ${seg(`${num(g.powerW)}/${num(g.powerLimitW)}W`, 9)} ${seg(`fan ${num(g.fanPercent)}%`, 8)}`),
-                h("span", { fg: C.cyan }, ` ${seg(`core ${num(g.coreClockMhz)}`, 10)}`),
-                h("span", { fg: C.magenta }, ` ${seg(`mem ${num(g.memClockMhz)}`, 10)}`),
+                h("span", { fg: C.dim }, tiny ? ` ${seg(`${num(g.powerW)}/${num(g.powerLimitW)}W`, 9)}` : ` ${seg(`${num(g.powerW)}/${num(g.powerLimitW)}W`, 9)} ${seg(`fan ${num(g.fanPercent)}%`, 8)}`),
+                ...(compact
+                  ? []
+                  : [
+                      h("span", { fg: C.cyan }, ` ${seg(`core ${num(g.coreClockMhz)}`, 10)}`),
+                      h("span", { fg: C.magenta }, ` ${seg(`mem ${num(g.memClockMhz)}`, 10)}`),
+                    ]),
                 h("span", { fg: C.dim }, ` ${seg(`util ${num(g.utilization)}%`, 8)}`)
               );
             })
@@ -227,13 +240,16 @@ function App({ data, interval, loading, error }) {
               const net = a.network ? ` · ${a.network}` : "";
               const auto = a.autoWithdraw ? " · 自動" : "";
               // 單行固定寬度：幣別／比例／門檻三段定寬補齊，餘額收尾，整列同一個 text 節點畫。
+              // 門檻欄依可用寬度動態縮（餘額數字串過長時先截成 6 位小數），wrapMode none 保底防換行錯位。
+              const amtStr = String(a.amount ?? "").length > 12 ? num(amt, 6) : String(a.amount ?? "—");
+              const balSeg = `餘額 ${amtStr}${minAmt > 0 ? ` (${((amt / minAmt) * 100).toFixed(0)}%)` : ""}`;
+              const thrW = Math.max(8, Math.min(26, innerW - 17 - 13 - vw(balSeg)));
               const coinSeg = padEndDisp(a.main ? `${a.coin} 主幣` : a.coin, 16);
               const ratioSeg = padEndDisp(`比例 ${a.reward_ratio != null ? (parseFloat(a.reward_ratio) * 100).toFixed(0) + "%" : "—"}`, 11);
-              const thrSeg = padEndDisp(`門檻 ${minAmt > 0 ? minAmt : "—"}${net}${auto}`, 26);
-              const balSeg = `餘額 ${a.amount}${minAmt > 0 ? ` (${((amt / minAmt) * 100).toFixed(0)}%)` : ""}`;
+              const thrSeg = padEndDisp(truncDisp(`門檻 ${minAmt > 0 ? minAmt : "—"}${net}${auto}`, thrW), thrW);
               return h(
                 "text",
-                { key: a.coin, fg: C.text },
+                { key: a.coin, fg: C.text, wrapMode: "none", truncate: true },
                 `${coinSeg} `,
                 h("span", { fg: C.dim }, `${ratioSeg} ${thrSeg} `),
                 h("span", { fg: C.green }, balSeg)
