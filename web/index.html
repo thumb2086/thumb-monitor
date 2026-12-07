@@ -217,7 +217,7 @@
   <div class="head">
     <div>
       <h1 id="title">Mining</h1>
-      <div class="sub" id="subtitle">GPU 算力、礦池與 Pearl 網路</div>
+      <div class="sub" id="subtitle">GPU 算力與 Pearl 網路</div>
     </div>
     <div id="headChips" style="display:flex; gap:8px; flex-wrap:wrap"></div>
   </div>
@@ -238,7 +238,7 @@
 
   const state = { tab: "mining", data: {}, loading: false, error: null, updated: null, ocDays: 7 };
   const META = {
-    mining: { title: "Mining", sub: "GPU 算力、礦池與 Pearl 網路", accent: "#f5a524" },
+    mining: { title: "Mining", sub: "GPU 算力與 Pearl 網路", accent: "#f5a524" },
     trading: { title: "Trading", sub: "Hyperliquid 永續 · Solana 現貨", accent: "#34d399" },
     oc: { title: "OC Stats", sub: "opencode 用量、花費與模型排行", accent: "#38bdf8" },
   };
@@ -286,7 +286,6 @@
     const kp = [
       kpi("總算力", `${totalTh.toFixed(2)}<small>TH/s</small>`, m.algorithm ? esc(m.algorithm) : "—"),
       kpi("接受 Shares", nf(m.accepted), m.rejected != null ? `拒絕 ${nf(m.rejected)}` : "—"),
-      kpi("池餘額", `${nf(bal, 4)}<small>${esc(s.coin || "")}</small>`, p.autoWithdraw ? `<span class="up">自動出金</span>` : "手動出金"),
       kpi("Pearl 高度", nf(pearl.blockHeight), pearl.inSync ? `<span class="up">同步</span>` : `<span class="down">落後</span>`),
       kpi("GPU", nf(gpus.length), m.rigName ? esc(m.rigName) : "本機"),
     ].join("");
@@ -315,8 +314,9 @@
       const net = a.network ? ` <span class="mono muted">${esc(a.network)}</span>` : "";
       const main = a.main ? ` <span class="mono muted">主幣</span>` : "";
       const auto = a.autoWithdraw ? ` <span class="badge">自動</span>` : "";
+      const sub = a.main ? `<div class="mono muted" style="font-size:11px">24h ${nf(p.rewarded24h, 4)} · 7d ${nf(p.rewarded7d, 4)} · 已付 ${nf(p.paid, 4)}</div>` : "";
       return `<tr>
-        <td class="coin">${esc(a.coin)}${main}${net}${auto}</td>
+        <td class="coin">${esc(a.coin)}${main}${net}${auto}${sub}</td>
         <td class="r mono">${nf(amt, 6)}</td>
         <td class="r mono muted">${min ? nf(min, 4) : "—"}</td>
         <td class="r" style="width:34%"><div class="rowmeter"><span class="bar"><i style="width:${pr}%;--bar:var(--mine)"></i></span><span class="mono muted">${pct(pr, 0)}</span></div></td>
@@ -343,23 +343,9 @@
       `<li><span class="badge">${esc(e.type)}</span><span class="t">${clock(e.ts)}</span><span class="muted">${esc(e.coin || "")}</span><span class="amt up">+${nf(e.amount, 6)}</span></li>`
     ).join("")}</ul>` : empty(evCount ? `目前無出金記錄（未達門檻）· 獎勵結算 ${evCount} 筆，每 5 分鐘一筆` : "尚無事件");
 
-    const poolBody = `<div style="padding:14px">
-      <div style="display:flex;justify-content:space-between;align-items:baseline">
-        <div class="num" style="font-size:24px;font-weight:600">${nf(bal, 4)} <small class="muted" style="font-size:12px">${esc(s.coin || "")}</small></div>
-        <div class="mono muted" style="font-size:12px">${p.autoWithdraw ? "自動出金" : "手動出金"}</div>
-      </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:14px">
-        <div><div class="k" style="color:var(--faint);font-size:10.5px">24H</div><div class="num" style="margin-top:3px">${nf(p.rewarded24h, 4)}</div></div>
-        <div><div class="k" style="color:var(--faint);font-size:10.5px">7D</div><div class="num" style="margin-top:3px">${nf(p.rewarded7d, 4)}</div></div>
-        <div><div class="k" style="color:var(--faint);font-size:10.5px">已付</div><div class="num" style="margin-top:3px">${nf(p.paid, 4)}</div></div>
-      </div>
-      ${pearl.blockHeight != null ? `<div style="display:flex;gap:14px;margin-top:12px;color:var(--faint);font-size:11.5px" class="mono"><span>Pearl #${nf(pearl.blockHeight)}</span><span>diff ${pearl.difficulty ? (pearl.difficulty / 1e6).toFixed(2) + "M" : "—"}</span><span>${pearl.lastBlockTime ? ago(new Date(pearl.lastBlockTime).getTime()) + " ago" : ""}</span></div>` : ""}
-    </div>`;
-
     return `<div class="kpis">${kp}</div>
-      <div class="grid two" style="margin-bottom:12px">
+      <div class="grid" style="margin-bottom:12px">
         ${panel("GPU 即時狀態", `${gpus.length} 張`, gpuTable)}
-        ${panel("礦池", "", poolBody)}
       </div>
       <div class="grid two">
         ${assetPanel}
