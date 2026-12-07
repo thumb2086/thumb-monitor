@@ -63,7 +63,7 @@ async function jupPrices(mints) {
 // ---------------------------------------------------------------------------
 
 /**
- * 取得永續帳戶全貌：当前仓位 + 历史成交统计。
+ * 取得永續帳戶全貌：當前倉位 + 歷史成交統計。
  * @returns {Promise<object>} { account, positions, stats, byCoin }
  */
 export async function fetchHyperliquid(user = DEFAULT_HL) {
@@ -152,11 +152,11 @@ function summarizeFills(fills) {
 }
 
 // ---------------------------------------------------------------------------
-// Solana 现货
+// Solana 現貨
 // ---------------------------------------------------------------------------
 
 /**
- * 取得 Solana 钱包现货：SOL 余额 + SPL 代币（含美元估值）。
+ * 取得 Solana 錢包現貨：SOL 餘額 + SPL 代幣（含美元估值）。
  * @returns {Promise<object>} { sol, tokens, totalUsd }
  */
 export async function fetchSolana(user = DEFAULT_SOL) {
@@ -178,7 +178,7 @@ export async function fetchSolana(user = DEFAULT_SOL) {
     if (mint) mintSet.add(mint);
   }
 
-  // 取价格（SOL 包装 mint + 各代币）
+  // 取價格（SOL 包裝 mint + 各代幣）
   const solMint = "So11111111111111111111111111111111111111112";
   const prices = await jupPrices([solMint, ...mintSet]);
   const solPrice = prices[solMint.toLowerCase()] || 0;
@@ -196,7 +196,7 @@ export async function fetchSolana(user = DEFAULT_SOL) {
   return { sol, solPrice, tokens: tokens.slice(0, 8), totalUsd, address: addr };
 }
 
-/** 一次抓齐两边，单边失败不影响另一边。 */
+/** 一次抓齊兩邊，單邊失敗不影響另一邊。 */
 export async function fetchAll({ hl, sol } = {}) {
   const [hyper, solana] = await Promise.all([
     fetchHyperliquid(hl).catch((e) => ({ error: e.message, positions: [], account: {}, stats: null })),

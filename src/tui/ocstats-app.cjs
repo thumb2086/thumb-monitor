@@ -60,6 +60,8 @@ function Panel({ title, flex = 1, children, style }) {
         title,
         titleContent: title,
         flexDirection: "column",
+        flexGrow: flex,
+        flexShrink: 0,
         backgroundColor: C.panel,
         padding: 0,
         ...style,
@@ -83,7 +85,11 @@ function App({ data, days, interval, loading, error }) {
   const ov = d.overview || {};
   const cost = d.cost || {};
   const models = d.models || (data?.models || []);
+  const trend = data?.trend || null;
   const has = !!data?.ok && !!d.overview;
+  const totalTok = (cost.input || 0) + (cost.output || 0) + (cost.reasoning || 0) + (cost.cacheRead || 0);
+  const cacheShare = totalTok > 0 ? (cost.cacheRead / totalTok) * 100 : null;
+  const BARS = "▁▂▃▄▅▆▇█";
 
   return h(
     "box",
@@ -154,7 +160,7 @@ function App({ data, days, interval, loading, error }) {
               "box",
               { style: { flexGrow: 1, flexDirection: "column" } },
               h(Row, { label: "Cache 讀", value: big(cost.cacheRead), valueFg: C.green }),
-              h(Row, { label: "Cache 寫", value: big(cost.cacheWrite), valueFg: C.yellow }),
+              h(Row, { label: "Cache 佔比", value: cacheShare != null ? `${cacheShare.toFixed(1)}%` : "—", valueFg: C.green }),
               h(Row, { label: "均 Token/session", value: big(cost.avgTokensSession) })
             )
           )
@@ -179,6 +185,34 @@ function App({ data, days, interval, loading, error }) {
                 h("text", { fg: C.yellow }, usd(m.cost, 4))
               )
             )
+          )
+    ),
+
+    // 每日趨勢
+    h(
+      Panel,
+      { title: "每日趨勢" },
+      !trend || !(trend.sessions || []).length
+        ? h("text", { fg: C.dim }, " 尚無趨勢資料")
+        : h(
+            "box",
+            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+            ...(() => {
+              const s = [...(trend.sessions || [])].reverse().slice(-14);
+              const c = [...(trend.cost || [])].reverse().slice(-14);
+              const lab = [...(trend.labels || [])].reverse().slice(-14);
+              const mx = Math.max(1, ...s);
+              return s.map((v, i) =>
+                h(
+                  "box",
+                  { key: String(i), style: { flexDirection: "row", justifyContent: "space-between" } },
+                  h("text", { fg: C.dim }, lab[i] || "—"),
+                  h("text", { fg: C.cyan }, "█".repeat(Math.max(0, Math.round((v / mx) * 16)))),
+                  h("text", { fg: C.text }, `${comma(v)} 會話`),
+                  h("text", { fg: C.yellow }, usd(c[i], 4))
+                )
+              );
+            })()
           )
     ),
 

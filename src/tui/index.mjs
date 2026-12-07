@@ -29,7 +29,7 @@ const require = createRequire(import.meta.url);
 const { fetchMining } = require("../mining/data.cjs");
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
-// TUI 啟動時同時起 Web 面板（免額外參數）。port 由 opts.webPort / --web-port / 預設 4868。
+// TUI 啟動時同時起 Web 面板（免額外引數）。port 由 opts.webPort / --web-port / 預設 4868。
 let webChild = null;
 function startWeb(port) {
   if (webChild) return;
@@ -81,8 +81,7 @@ function TabBar({ active }) {
   );
 }
 
-function Root({ opts, registerRefresh }) {
-  const [tab, setTab] = useState(0);
+function Root({ opts, registerRefresh, tab, setTab }) {
   const [data, setData] = useState({ mining: null, trading: null, oc: null });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -139,31 +138,17 @@ export async function runUnified(opts = {}) {
   const renderer = await createCliRenderer({ exitOnCtrlC: true, backgroundColor: C.bg });
   // 同時啟動 Web 面板（預設 4868；--web=false 可關）
   if (opts.web !== false) startWeb(opts.webPort || 4868);
-  let refreshRef = null;
-  function registerRefresh(fn) {
-    refreshRef = fn;
-  }
-
-  function Frame() {
-    useKeyboard((key) => {
-      const n = (key.name || "").toLowerCase();
-      if (n === "q" || (key.ctrl && n === "c")) {
-        stopServer();
-        stopWeb();
-        renderer.destroy();
-      } else if (n === "r") {
-        if (refreshRef) refreshRef();
-      } else if (n === "tab" || n === "right") {
-        setTab((t) => (t + 1) % TABS.length);
-      } else if (n === "left") {
-        setTab((t) => (t + TABS.length - 1) % TABS.length);
-      }
-    });
-    return h(Root, { opts, registerRefresh });
-  }
+  const ctx = { refresh: null };
 
   const root = createRoot(renderer);
-  root.render(h(Frame));
+  root.render(
+    h(UnifiedFrame, {
+      renderer,
+      opts,
+      registerRefresh: (fn) => { ctx.refresh = fn; },
+      getRefresh: () => ctx.refresh,
+    })
+  );
 
   return new Promise((resolve) => {
     process.on("exit", () => {
@@ -172,4 +157,30 @@ export async function runUnified(opts = {}) {
       resolve();
     });
   });
+}
+
+/**
+ * 統一介面根元件（module 層級，方便測試掛載）。
+ * 分頁狀態放這裡，鍵盤回呼才拿得到 setTab（先前放在子元件造成 ReferenceError）。
+ */
+export function UnifiedFrame({ renderer, opts = {}, registerRefresh, getRefresh }) {
+  const [tab, setTab] = useState(0);
+  useKeyboard((key) => {
+    const n = (key.name || "").toLowerCase();
+    if (n === "q" || (key.ctrl && n === "c")) {
+      stopServer();
+      stopWeb();
+      renderer.destroy();
+    } else if (n === "r") {
+      const fn = typeof getRefresh === "function" ? getRefresh() : null;
+      if (fn) fn();
+    } else if (n === "tab" || n === "right") {
+      setTab((t) => (t + 1) % TABS.length);
+    } else if (n === "left") {
+      setTab((t) => (t + TABS.length - 1) % TABS.length);
+    } else if (n === "1" || n === "2" || n === "3") {
+      setTab(Number(n) - 1);
+    }
+  });
+  return h(Root, { opts, registerRefresh, tab, setTab });
 }

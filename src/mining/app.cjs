@@ -55,6 +55,8 @@ function Panel({ title, flex = 1, children, style }) {
         title,
         titleContent: title,
         flexDirection: "column",
+        flexGrow: flex,
+        flexShrink: 0,
         backgroundColor: C.panel,
         padding: 0,
         ...style,
@@ -160,8 +162,11 @@ function App({ data, interval, loading, error }) {
         h(
           "box",
           { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
-          h(Row, { label: "餘額", value: num(pool.balance, 4), valueFg: C.green }),
-          h(Row, { label: "出金門檻", value: num(pool.threshold, 4) }),
+          h(Row, {
+            label: "餘額 / 門檻",
+            value: `${num(pool.balance, 4)} / ${num(pool.threshold, 4)}${pool.threshold > 0 ? ` (${((Math.min(pool.balance || 0, pool.threshold) / pool.threshold) * 100).toFixed(1)}%)` : ""}`,
+            valueFg: C.green,
+          }),
           h(Row, { label: "24h 獎勵", value: num(pool.rewarded24h, 4) }),
           h(Row, { label: "7d 獎勵", value: num(pool.rewarded7d, 4) }),
           pool.workersTotal != null
@@ -191,16 +196,18 @@ function App({ data, interval, loading, error }) {
         : h(
             "box",
             { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
-            ...assets.map((a) =>
-              h(
+            ...assets.map((a) => {
+              const minAmt = parseFloat(a.min_withdrawal_threshold || "0");
+              const amt = parseFloat(a.amount || "0");
+              return h(
                 "box",
                 { key: a.coin, style: { flexDirection: "row", justifyContent: "space-between" } },
                 h("text", { fg: C.text }, a.coin),
-                h("text", { fg: C.dim }, `比例 ${a.reward_ratio ?? "—"}`),
+                h("text", { fg: C.dim }, `比例 ${a.reward_ratio != null ? (parseFloat(a.reward_ratio) * 100).toFixed(0) + "%" : "—"}`),
                 h("text", { fg: C.dim }, `門檻 ${a.min_withdrawal_threshold ?? "—"}`),
-                h("text", { fg: C.green }, `餘額 ${a.amount}`)
-              )
-            )
+                h("text", { fg: C.green }, `餘額 ${a.amount}${minAmt > 0 ? ` (${((amt / minAmt) * 100).toFixed(0)}%)` : ""}`)
+              );
+            })
           )
     ),
 

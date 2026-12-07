@@ -40,12 +40,12 @@ minmon check-pool       # 測試各地區 stratum 端點、推薦最快的
 |---|---|
 | `--web` | 只啟動 Web 面板（預設 http://127.0.0.1:4868） |
 | `--no-web` | TUI 啟動時不要同時開 Web（預設兩者一起開） |
-| `--web-port <n>` | TUI 內嵌 Web 的連接埠（預設 4868） |
+| `--web-port <n>` | TUI 內嵌 Web 的連線埠（預設 4868） |
 | `--demo` | 示範資料 |
 | `--interval <秒>` | 更新間隔，預設 10 |
 | `--hl <0x..>` | Hyperliquid 帳戶地址（預設你的 Phantom EVM） |
 | `--sol <address>` | Solana 錢包地址（預設你的 Phantom） |
-| `--port <n>` | Web 連接埠（預設 4868，或環境變數 `THUMB_MONITOR_PORT`） |
+| `--port <n>` | Web 連線埠（預設 4868，或環境變數 `THUMB_MONITOR_PORT`） |
 | `--oc-days <1\|7\|30\|-1>` | OC Stats 天數，預設 7 |
 | `--pool-port <n>` | `check-pool` 測試的 TCP 埠，預設 3333 |
 | `-h, --help` | 說明 |
@@ -53,15 +53,18 @@ minmon check-pool       # 測試各地區 stratum 端點、推薦最快的
 ### 子指令
 
 - `minmon init`：unMineable 憑證設定精靈。輸入 upk_/usk_ 後存到 `~/.mining-monitor.json`（0600）並立即驗證 DOGE 餘額。
-- `minmon check-pool [--pool-port 3333]`：TCP 測試 unMineable 各地區 PearlPow 端點（default/eu/us/asia），印出最快可達者與對應 `--pool` 參數。
+- `minmon check-pool [--pool-port 3333]`：TCP 測試 unMineable 各地區 PearlPow 端點（default/eu/us/asia），印出最快可達者與對應 `--pool` 引數。
 
 ### TUI 鍵盤
 
-- `←` / `→` 或 `Tab`：切換分頁
+- `←` / `→`、`Tab`：切換分頁（Mining → Trading → OC Stats）
+- `1` / `2` / `3`：直接跳分頁
 - `r`：立即重抓
 - `q` 或 `Ctrl+C`：離開
 
-Web 面板頂部有分頁可切「全部 / Mining / Trading / OC Stats」，每 10 秒自動更新。
+每個分頁的資料各自快取：切換時先顯示舊資料再背景更新，不會卡在「載入中」。面板會撐滿整個終端機高度（不再只佔上半螢幕）。
+
+Web 面板頂部分頁可切 Mining / Trading / OC Stats，點擊或 `←`/`→` 都行，每 10 秒自動更新；OC 頁含每日 Sessions 趨勢圖、Cache 命中率；Mining 的 GPU 表含使用率欄。
 
 ---
 
@@ -75,7 +78,7 @@ Web 面板頂部有分頁可切「全部 / Mining / Trading / OC Stats」，每 
 
 | 變數 | 用途 |
 |---|---|
-| `THUMB_MONITOR_PORT` / `OC_PORT` | Web 連接埠 |
+| `THUMB_MONITOR_PORT` / `OC_PORT` | Web 連線埠 |
 | `HL_ADDRESS` / `SOL_ADDRESS` | 交易面板預設地址 |
 | `OPENCODE_DATA` | 自訂 opencode.db 路徑（OC Stats） |
 | `UNMINEABLE_API_KEY` / `UNMINEABLE_API_SECRET` | unMineable 唯讀憑證 |

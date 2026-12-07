@@ -9,7 +9,7 @@
  *   持倉區     每個永續倉位一列（多空、規模、進場、現價、未實現、ROE、清算、槓桿）
  *   戰績區     勝率、已實現、手續費、builder、淨損益、爆倉次數
  *   各標的分帳 每標的 一列（已實現 / 手續 / 筆數）
- *   Solana      SOL 餘額 + 前几大 SPL 代幣
+ *   Solana      SOL 餘額 + 前幾大 SPL 代幣
  *   底部        q 離開 · r 立即重抓 · 自動 N 秒更新
  */
 
@@ -64,6 +64,8 @@ function Panel({ title, flex = 1, children, style }) {
         title,
         titleContent: title,
         flexDirection: "column",
+        flexGrow: flex,
+        flexShrink: 0,
         backgroundColor: C.panel,
         padding: 0,
         ...style,
@@ -89,6 +91,7 @@ function App({ data, interval, loading, error }) {
   const stats = hyper.stats || {};
   const positions = hyper.positions || [];
   const acct = hyper.account || {};
+  const fills = (hyper.fills || []).slice().sort((a, b) => (b.time || 0) - (a.time || 0)).slice(0, 8);
 
   const unreal = positions.reduce((s, p) => s + (p.uPnl || 0), 0);
 
@@ -201,10 +204,37 @@ function App({ data, interval, loading, error }) {
       )
     ),
 
-    // Solana 现货
+    // 最近成交
     h(
       Panel,
-      { title: "Solana 现货" },
+      { title: `最近成交 (${(hyper.fills || []).length})` },
+      fills.length === 0
+        ? h("text", { fg: C.dim }, " 無成交")
+        : h(
+            "box",
+            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+            ...fills.map((f) => {
+              const cp = parseFloat(f.closedPnl || "0");
+              const [hh, mm] = clock(f.time).split(":");
+              return h(
+                "box",
+                { key: `${f.time}-${f.tid}`, style: { flexDirection: "row", justifyContent: "space-between" } },
+                h("text", { fg: C.dim }, `${hh}:${mm}`),
+                h("text", { fg: C.text }, String(f.coin || "").replace(/^xyz:/, "")),
+                h("text", { fg: f.side === "B" ? C.green : C.red }, f.side === "B" ? "BUY " : "SELL"),
+                h("text", { fg: C.dim }, f.dir || ""),
+                h("text", { fg: C.text }, usd(parseFloat(f.px), 2)),
+                h("text", { fg: C.dim }, String(parseFloat(f.sz))),
+                h("text", { fg: pnlColor(cp) }, cp ? money(cp, 3) : "—")
+              );
+            })
+          )
+    ),
+
+    // Solana 現貨
+    h(
+      Panel,
+      { title: "Solana 現貨" },
       (sol.tokens || []).length === 0
         ? h("text", { fg: C.dim }, ` 僅 SOL ${(sol.sol || 0).toFixed(4)} (${usd(sol.totalUsd)})`)
         : h(

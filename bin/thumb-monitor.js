@@ -95,12 +95,12 @@ Usage:
 Options:
   --web                  只啟動 Web 面板（預設 http://127.0.0.1:4868）
   --no-web               TUI 啟動時不要同時開 Web（預設會一起開）
-  --web-port <n>         TUI 內嵌 Web 的連接埠（預設 4868）
+  --web-port <n>         TUI 內嵌 Web 的連線埠（預設 4868）
   --demo                 示範資料
   --interval <秒>        更新間隔，預設 10
   --hl <0x..>            Hyperliquid 帳戶地址（預設你的 Phantom EVM）
   --sol <address>        Solana 錢包地址（預設你的 Phantom）
-  --port <n>             Web 連接埠（預設 4868，或 THUMB_MONITOR_PORT）
+  --port <n>             Web 連線埠（預設 4868，或 THUMB_MONITOR_PORT）
   --oc-days <1|7|30|-1>  OC Stats 天數，預設 7
   --pool-port <n>        check-pool 測試的 TCP 埠，預設 3333
   -h, --help             本說明
