@@ -29,26 +29,41 @@ const STATIC = path.join(HERE, "..", "..", "web");
 
 let ocChild = null;
 
+let ocRespawnDelay = 2000;
+
+// 子服務退出時自動重啟（退避避免當機循環狂重生），
+// 長時間開啟也不會因為子服務陣亡而整頁 OC 掛掉。
 function startOc() {
   if (ocChild) return;
-  ocChild = spawn(process.execPath, [path.join(OC_DIR, "server.js")], {
+  const child = spawn(process.execPath, [path.join(OC_DIR, "server.js")], {
     env: { ...process.env, OC_PORT: String(OC_PORT) },
     stdio: "ignore",
     windowsHide: true,
   });
-  ocChild.on("error", () => {});
-  ocChild.on("exit", () => {
-    ocChild = null;
+  ocChild = child;
+  child.on("error", () => {});
+  child.on("exit", () => {
+    if (ocChild === child) ocChild = null;
+    const d = ocRespawnDelay;
+    ocRespawnDelay = Math.min(ocRespawnDelay * 2, 30000);
+    const t = setTimeout(() => startOc(), d);
+    if (t.unref) t.unref();
   });
+  // 活過 60 秒就重置退避
+  const alive = setTimeout(() => { if (ocChild === child) ocRespawnDelay = 2000; }, 60000);
+  if (alive.unref) alive.unref();
 }
 
 function proxyOc(req, res, u) {
+  if (!ocChild) startOc();
   const target = `http://127.0.0.1:${OC_PORT}${u}`;
   const preq = http.request(target, { method: "GET", headers: { "accept-encoding": "identity" } }, (pres) => {
     res.writeHead(pres.statusCode || 502, pres.headers);
     pres.pipe(res);
   });
+  preq.setTimeout(20000, () => preq.destroy(new Error("oc-stats 逾時")));
   preq.on("error", () => {
+    if (res.headersSent) { res.destroy(); return; }
     res.writeHead(502, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ ok: false, error: "oc-stats 子服務未就緒" }));
   });

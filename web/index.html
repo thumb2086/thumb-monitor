@@ -510,17 +510,27 @@
   const VIEWS = { mining: viewMining, trading: viewTrading, oc: viewOC };
 
   // ---------- data ----------
+  // fetch 加逾時：伺服器或子服務卡住時，逾時中止並走錯誤處理，
+  // 避免 inflight 鎖永遠卡住、該分頁之後再也刷新不了。
+  async function fetchJson(url, ms = 30000) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), ms);
+    try {
+      const r = await fetch(url, { cache: "no-store", signal: ctl.signal });
+      return await r.json();
+    } finally { clearTimeout(t); }
+  }
+
   async function fetchTab(tab) {
     if (tab === "mining") {
-      const r = await fetch("/api/mining", { cache: "no-store" });
-      const j = await r.json(); if (!j.ok) throw new Error(j.error || "mining 失敗"); return j;
+      const j = await fetchJson("/api/mining");
+      if (!j.ok) throw new Error(j.error || "mining 失敗"); return j;
     }
     if (tab === "trading") {
-      const r = await fetch("/api/trading", { cache: "no-store" });
-      const j = await r.json(); if (!j.ok) throw new Error(j.error || "trading 失敗"); return j;
+      const j = await fetchJson("/api/trading");
+      if (!j.ok) throw new Error(j.error || "trading 失敗"); return j;
     }
-    const r = await fetch("/api/ocstats?days=" + state.ocDays, { cache: "no-store" });
-    const j = await r.json();
+    const j = await fetchJson("/api/ocstats?days=" + state.ocDays);
     if (j && j.error) throw new Error(j.error);
     return j;
   }
