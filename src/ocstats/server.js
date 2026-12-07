@@ -265,6 +265,9 @@ async function generateTrend(days) {
     buckets.push(d);
   }
   const a = getAttrAll();
+  // bundle 還在背景 worker 掃描時不要算趨勢：attrAllCache 尚未就緒，
+  // 直接回傳 null 讓 refreshTrend 不快取，下次請求再試（避免讀 null 拋錯）。
+  if (!attrAllCache) return null;
   const at = (b, f) => {
     const D = a.perDay[localDayKey(b)];
     return D ? D[f] : 0;

@@ -1,8 +1,8 @@
 // TUI 分頁切換實測：掛載真正的 UnifiedFrame，按 Tab/→/數字鍵看畫面是否切換。
-// 執行：bun test-tui-tabs.mjs
+// 執行：bun test/test-tui-tabs.mjs（repo 根目錄執行）
 import { testRender } from "@opentui/react/test-utils";
 import React from "react";
-import { UnifiedFrame } from "./src/tui/index.mjs";
+import { UnifiedFrame } from "../src/tui/index.mjs";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const h = React.createElement;
@@ -51,3 +51,4 @@ try {
 } finally {
   setup.renderer.destroy();
 }
+process.exit(0);
