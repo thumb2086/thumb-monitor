@@ -42,6 +42,36 @@ function big(n) {
   if (a >= 1e3) return (n / 1e3).toFixed(1) + "K";
   return String(n);
 }
+// 顯示寬度工具：CJK 全形字算 2 格，避免多欄版面在終端上對不齊。
+function vw(s) {
+  let w = 0;
+  for (const ch of String(s)) {
+    const c = ch.codePointAt(0);
+    const wide =
+      (c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0x303e) || (c >= 0x3041 && c <= 0xa4cf) ||
+      (c >= 0xac00 && c <= 0xd7a3) || (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe6f) ||
+      (c >= 0xff00 && c <= 0xff60) || (c >= 0xffe0 && c <= 0xffe6) || (c >= 0x20000 && c <= 0x3fffd);
+    w += wide ? 2 : 1;
+  }
+  return w;
+}
+function padEndDisp(s, w) {
+  s = String(s);
+  const d = vw(s);
+  return d >= w ? s : s + " ".repeat(w - d);
+}
+function truncDisp(s, w) {
+  s = String(s);
+  let out = "";
+  let d = 0;
+  for (const ch of s) {
+    const cw = vw(ch);
+    if (d + cw > w) break;
+    out += ch;
+    d += cw;
+  }
+  return out;
+}
 function clock(ts) {
   if (!ts) return "—";
   const d = new Date(ts);
@@ -99,7 +129,7 @@ function App({ data, days, interval, loading, error }) {
     h(
       "box",
       { style: { flexDirection: "row", justifyContent: "space-between", paddingLeft: 1, paddingRight: 1 } },
-      h("text", { fg: C.cyan }, `minmon · oc stats (${days === -1 ? "all" : days + "d"})`),
+      h("text", { fg: C.cyan }, `minmon · oc stats (${days === -1 ? "all" : days + "d"}) [d]換週期`),
       h(
         "text",
         { fg: C.dim },
@@ -111,58 +141,42 @@ function App({ data, days, interval, loading, error }) {
       )
     ),
 
-    // 總覽
+    // 總覽（單欄 label:值：避免多欄擠壓時 CJK 寬度誤算造成互相壓住）
     h(
       Panel,
       { title: "總覽" },
       has
         ? h(
             "box",
-            { style: { flexDirection: "row", paddingLeft: 1, paddingRight: 1 } },
-            h(
-              "box",
-              { style: { flexGrow: 1, flexDirection: "column" } },
-              h(Row, { label: "Sessions", value: comma(ov.sessions) }),
-              h(Row, { label: "Messages", value: comma(ov.messages) }),
-              h(Row, { label: "活躍天數", value: comma(ov.days) })
-            ),
-            h(
-              "box",
-              { style: { flexGrow: 1, flexDirection: "column" } },
-              h(Row, { label: "總花費", value: usd(cost.total, 4), valueFg: C.yellow }),
-              h(Row, { label: "日均", value: usd(cost.avgDay, 4) }),
-              h(Row, {
-                label: "省下(估算)",
-                value: cost.savedTotal != null ? usd(cost.savedTotal, 2) : "—",
-                valueFg: C.green,
-              })
-            )
+            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+            h(Row, { label: "Sessions", value: comma(ov.sessions) }),
+            h(Row, { label: "Messages", value: comma(ov.messages) }),
+            h(Row, { label: "活躍天數", value: comma(ov.days) }),
+            h(Row, { label: "總花費", value: usd(cost.total, 4), valueFg: C.yellow }),
+            h(Row, { label: "日均花費", value: usd(cost.avgDay, 4) }),
+            h(Row, {
+              label: "省下(估算)",
+              value: cost.savedTotal != null ? usd(cost.savedTotal, 2) : "—",
+              valueFg: C.green,
+            })
           )
         : h("text", { fg: C.dim }, data?.loading ? " 首次載入，掃描資料庫中…" : " 無資料")
     ),
 
-    // 用量
+    // 用量（單欄 label:值，Token 組成數字照舊集中在同一面板方便對照）
     h(
       Panel,
       { title: "Token 用量" },
       has
         ? h(
             "box",
-            { style: { flexDirection: "row", paddingLeft: 1, paddingRight: 1 } },
-            h(
-              "box",
-              { style: { flexGrow: 1, flexDirection: "column" } },
-              h(Row, { label: "Input", value: big(cost.input), valueFg: C.cyan }),
-              h(Row, { label: "Output", value: big(cost.output), valueFg: C.magenta }),
-              h(Row, { label: "Reasoning", value: big(cost.reasoning) })
-            ),
-            h(
-              "box",
-              { style: { flexGrow: 1, flexDirection: "column" } },
-              h(Row, { label: "Cache 讀", value: big(cost.cacheRead), valueFg: C.green }),
-              h(Row, { label: "Cache 佔比", value: cacheShare != null ? `${cacheShare.toFixed(1)}%` : "—", valueFg: C.green }),
-              h(Row, { label: "均 Token/session", value: big(cost.avgTokensSession) })
-            )
+            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+            h(Row, { label: "Input", value: big(cost.input), valueFg: C.cyan }),
+            h(Row, { label: "Output", value: big(cost.output), valueFg: C.magenta }),
+            h(Row, { label: "Reasoning", value: big(cost.reasoning) }),
+            h(Row, { label: "Cache 讀", value: big(cost.cacheRead), valueFg: C.green }),
+            h(Row, { label: "Cache 佔比", value: cacheShare != null ? `${cacheShare.toFixed(1)}%` : "—", valueFg: C.green }),
+            h(Row, { label: "均 Token/session", value: big(cost.avgTokensSession) })
           )
         : h("text", { fg: C.dim }, " —")
     ),
@@ -176,15 +190,17 @@ function App({ data, days, interval, loading, error }) {
         : h(
             "box",
             { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
-            ...models.slice(0, 8).map((m) =>
-              h(
-                "box",
-                { key: m.name, style: { flexDirection: "row", justifyContent: "space-between" } },
-                h("text", { fg: C.text, flexGrow: 1 }, m.name),
-                h("text", { fg: C.dim }, `${comma(m.messages)} 訊息`),
-                h("text", { fg: C.yellow }, usd(m.cost, 4))
-              )
-            )
+            ...models.slice(0, 8).map((m) => {
+              // 單行固定寬度：名稱截齊 44 格、訊息數右對齊、花費收尾，整列用同一 text 節點畫，避免 flex 分欄錯位。
+              const name = padEndDisp(truncDisp(m.name, 56), 56);
+              const mid = `${String(comma(m.messages)).padStart(8)} 訊息 `;
+              return h(
+                "text",
+                { key: m.name, fg: C.text },
+                `${name} ${mid}`,
+                h("span", { fg: C.yellow }, usd(m.cost, 4))
+              );
+            })
           )
     ),
 
@@ -202,16 +218,18 @@ function App({ data, days, interval, loading, error }) {
               const c = [...(trend.cost || [])].reverse().slice(-14);
               const lab = [...(trend.labels || [])].reverse().slice(-14);
               const mx = Math.max(1, ...s);
-              return s.map((v, i) =>
-                h(
-                  "box",
-                  { key: String(i), style: { flexDirection: "row", justifyContent: "space-between" } },
-                  h("text", { fg: C.dim }, lab[i] || "—"),
-                  h("text", { fg: C.cyan }, "█".repeat(Math.max(0, Math.round((v / mx) * 16)))),
-                  h("text", { fg: C.text }, `${comma(v)} 會話`),
-                  h("text", { fg: C.yellow }, usd(c[i], 4))
-                )
-              );
+              return s.map((v, i) => {
+                // 固定 20 格長條（實心 █＋空白補齊），日期／會話數／花費同行單一 text，欄位永遠對齊。
+                const filled = Math.max(0, Math.round((v / mx) * 20));
+                const bar = "█".repeat(filled) + " ".repeat(20 - filled);
+                return h(
+                  "text",
+                  { key: String(i), fg: C.text },
+                  `${lab[i] || "—"} `,
+                  h("span", { fg: C.cyan }, bar),
+                  ` ${String(comma(v)).padStart(4)} 會話 ${usd(c[i], 4).padStart(9)}`
+                );
+              });
             })()
           )
     ),
@@ -220,7 +238,7 @@ function App({ data, days, interval, loading, error }) {
     h(
       "box",
       { style: { flexDirection: "row", justifyContent: "space-between", paddingLeft: 1, paddingRight: 1 } },
-      h("text", { fg: C.dim }, "q 離開 · r 立即重抓 · ←/→ 或 Tab 切分頁"),
+      h("text", { fg: C.dim }, "q 離開 · r 立即重抓 · ←/→ 或 Tab 切分頁 · [d] OC 換週期"),
       h("text", { fg: C.dim }, "唯讀 · 資料源 opencode.db")
     )
   );

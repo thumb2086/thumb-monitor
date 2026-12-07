@@ -81,7 +81,7 @@ function TabBar({ active }) {
   );
 }
 
-function Root({ opts, registerRefresh, tab, setTab }) {
+function Root({ opts, registerRefresh, tab, setTab, ocDays }) {
   const [data, setData] = useState({ mining: null, trading: null, oc: null });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -100,7 +100,7 @@ function Root({ opts, registerRefresh, tab, setTab }) {
         const t = await fetchAll({ hl: opts.hl, sol: opts.sol });
         setData((d) => ({ ...d, trading: t }));
       } else {
-        const o = await fetchStats(opts.ocDays || 7);
+        const o = await fetchStats(ocDays || 7);
         setData((d) => ({ ...d, oc: o }));
       }
     } catch (e) {
@@ -109,7 +109,7 @@ function Root({ opts, registerRefresh, tab, setTab }) {
       setLoading(false);
       busy.current = false;
     }
-  }, [tab, opts]);
+  }, [tab, ocDays, opts]);
 
   useEffect(() => {
     registerRefresh(refresh);
@@ -124,7 +124,7 @@ function Root({ opts, registerRefresh, tab, setTab }) {
   let panel;
   if (tab === 0) panel = h(MiningApp, { data: data.mining, interval: opts.interval, loading, error });
   else if (tab === 1) panel = h(TradingApp, { data: data.trading, interval: opts.interval, loading, error });
-  else panel = h(OcApp, { data: data.oc, days: opts.ocDays || 7, interval: opts.interval, loading, error });
+  else panel = h(OcApp, { data: data.oc, days: ocDays || 7, interval: opts.interval, loading, error });
 
   return h(
     "box",
@@ -135,7 +135,8 @@ function Root({ opts, registerRefresh, tab, setTab }) {
 }
 
 export async function runUnified(opts = {}) {
-  const renderer = await createCliRenderer({ exitOnCtrlC: true, backgroundColor: C.bg });
+  // useMouse:false 讓終端保留原生選字／右鍵複製（本 TUI 純鍵盤操作，不需要滑鼠捕獲）
+  const renderer = await createCliRenderer({ exitOnCtrlC: true, backgroundColor: C.bg, useMouse: false });
   // 同時啟動 Web 面板（預設 4868；--web=false 可關）
   if (opts.web !== false) startWeb(opts.webPort || 4868);
   // 預熱其他分頁的資料源（不等待結果）：先建立上游連線、拉起 OC 子服務，
@@ -169,6 +170,9 @@ export async function runUnified(opts = {}) {
  */
 export function UnifiedFrame({ renderer, opts = {}, registerRefresh, getRefresh }) {
   const [tab, setTab] = useState(0);
+  const [ocDays, setOcDays] = useState(opts.ocDays || 7);
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
   useKeyboard((key) => {
     const n = (key.name || "").toLowerCase();
     if (n === "q" || (key.ctrl && n === "c")) {
@@ -184,7 +188,10 @@ export function UnifiedFrame({ renderer, opts = {}, registerRefresh, getRefresh 
       setTab((t) => (t + TABS.length - 1) % TABS.length);
     } else if (n === "1" || n === "2" || n === "3") {
       setTab(Number(n) - 1);
+    } else if (n === "d" && tabRef.current === 2) {
+      // OC 頁面內切換統計週期：1d → 7d → 30d → all(-1) 循環
+      setOcDays((d) => (d === 1 ? 7 : d === 7 ? 30 : d === 30 ? -1 : 1));
     }
   });
-  return h(Root, { opts, registerRefresh, tab, setTab });
+  return h(Root, { opts, registerRefresh, tab, setTab, ocDays });
 }

@@ -44,6 +44,37 @@ function tempColor(t) {
   return C.green;
 }
 
+// 顯示寬度工具：CJK 全形字算 2 格，避免多欄版面在終端上對不齊。
+function vw(s) {
+  let w = 0;
+  for (const ch of String(s)) {
+    const c = ch.codePointAt(0);
+    const wide =
+      (c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0x303e) || (c >= 0x3041 && c <= 0xa4cf) ||
+      (c >= 0xac00 && c <= 0xd7a3) || (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe6f) ||
+      (c >= 0xff00 && c <= 0xff60) || (c >= 0xffe0 && c <= 0xffe6) || (c >= 0x20000 && c <= 0x3fffd);
+    w += wide ? 2 : 1;
+  }
+  return w;
+}
+function padEndDisp(s, w) {
+  s = String(s);
+  const d = vw(s);
+  return d >= w ? s : s + " ".repeat(w - d);
+}
+function truncDisp(s, w) {
+  s = String(s);
+  let out = "";
+  let d = 0;
+  for (const ch of s) {
+    const cw = vw(ch);
+    if (d + cw > w) break;
+    out += ch;
+    d += cw;
+  }
+  return out;
+}
+
 function Panel({ title, flex = 1, children, style }) {
   return h(
     "box",
@@ -102,27 +133,19 @@ function App({ data, interval, loading, error }) {
       )
     ),
 
-    // 算力總覽
+    // 算力總覽（單欄 label:值，避免左右兩欄無間隔擠壓）
     h(
       Panel,
       { title: "算力總覽" },
       h(
         "box",
-        { style: { flexDirection: "row", paddingLeft: 1, paddingRight: 1 } },
-        h(
-          "box",
-          { style: { flexGrow: 1, flexDirection: "column" } },
-          h(Row, { label: "算力 (1m)", value: miner.hashrate1m ? `${num(miner.hashrate1m / 1e12, 2)} TH/s` : "—", valueFg: C.green }),
-          h(Row, { label: "算力 (15m)", value: miner.hashrate15m ? `${num(miner.hashrate15m / 1e12, 2)} TH/s` : "—" }),
-          h(Row, { label: "算力 (1h)", value: miner.hashrate1h ? `${num(miner.hashrate1h / 1e12, 2)} TH/s` : "—" })
-        ),
-        h(
-          "box",
-          { style: { flexGrow: 1, flexDirection: "column" } },
-          h(Row, { label: "接受 / 拒絕", value: `${miner.accepted ?? "—"} / ${miner.rejected ?? "—"}`, valueFg: (miner.rejected || 0) > 0 ? C.yellow : C.text }),
-          h(Row, { label: "難度", value: miner.difficulty != null ? num(miner.difficulty) : "—" }),
-          h(Row, { label: "延遲", value: miner.latency != null ? `${num(miner.latency)} ms` : "—", valueFg: C.cyan })
-        )
+        { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+        h(Row, { label: "算力 (1m)", value: miner.hashrate1m ? `${num(miner.hashrate1m / 1e12, 2)} TH/s` : "—", valueFg: C.green }),
+        h(Row, { label: "算力 (15m)", value: miner.hashrate15m ? `${num(miner.hashrate15m / 1e12, 2)} TH/s` : "—" }),
+        h(Row, { label: "算力 (1h)", value: miner.hashrate1h ? `${num(miner.hashrate1h / 1e12, 2)} TH/s` : "—" }),
+        h(Row, { label: "接受 / 拒絕", value: `${miner.accepted ?? "—"} / ${miner.rejected ?? "—"}`, valueFg: (miner.rejected || 0) > 0 ? C.yellow : C.text }),
+        h(Row, { label: "難度", value: miner.difficulty != null ? num(miner.difficulty) : "—" }),
+        h(Row, { label: "延遲", value: miner.latency != null ? `${num(miner.latency)} ms` : "—", valueFg: C.cyan })
       )
     ),
 
@@ -135,20 +158,22 @@ function App({ data, interval, loading, error }) {
         : h(
             "box",
             { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
-            ...gpuRows.map((g) =>
-              h(
-                "box",
-                { key: g.index, style: { flexDirection: "row", justifyContent: "space-between" } },
-                h("text", { fg: C.text, flexGrow: 1 }, `#${g.index} ${g.name}`),
-                h("text", { fg: C.green }, g.hashrateTh != null ? `${num(g.hashrateTh, 2)} TH/s` : "—"),
-                h("text", { fg: tempColor(g.tempC) }, `${num(g.tempC)}°C`),
-                h("text", { fg: C.dim }, `${num(g.powerW)}/${num(g.powerLimitW)}W`),
-                h("text", { fg: C.dim }, `fan ${num(g.fanPercent)}%`),
-                h("text", { fg: C.cyan }, `core ${num(g.coreClockMhz)}`),
-                h("text", { fg: C.magenta }, `mem ${num(g.memClockMhz)}`),
-                h("text", { fg: C.dim }, `util ${num(g.utilization)}%`)
-              )
-            )
+            ...gpuRows.map((g) => {
+              // 單行固定寬度：名稱定寬、數字右對齊，同列同色段用 span，整列不用 flex 分欄。
+              const nameSeg = padEndDisp(truncDisp(`#${g.index} ${g.name}`, 30), 30);
+              const seg = (s, w) => String(s).padStart(w);
+              return h(
+                "text",
+                { key: g.index, fg: C.text },
+                `${nameSeg} `,
+                h("span", { fg: C.green }, seg(g.hashrateTh != null ? `${num(g.hashrateTh, 2)} TH/s` : "—", 10)),
+                h("span", { fg: tempColor(g.tempC) }, ` ${seg(`${num(g.tempC)}°C`, 6)}`),
+                h("span", { fg: C.dim }, ` ${seg(`${num(g.powerW)}/${num(g.powerLimitW)}W`, 9)} ${seg(`fan ${num(g.fanPercent)}%`, 8)}`),
+                h("span", { fg: C.cyan }, ` ${seg(`core ${num(g.coreClockMhz)}`, 10)}`),
+                h("span", { fg: C.magenta }, ` ${seg(`mem ${num(g.memClockMhz)}`, 10)}`),
+                h("span", { fg: C.dim }, ` ${seg(`util ${num(g.utilization)}%`, 8)}`)
+              );
+            })
           )
     ),
 
@@ -201,13 +226,17 @@ function App({ data, interval, loading, error }) {
               const amt = parseFloat(a.amount || "0");
               const net = a.network ? ` · ${a.network}` : "";
               const auto = a.autoWithdraw ? " · 自動" : "";
+              // 單行固定寬度：幣別／比例／門檻三段定寬補齊，餘額收尾，整列同一個 text 節點畫。
+              const coinSeg = padEndDisp(a.main ? `${a.coin} 主幣` : a.coin, 16);
+              const ratioSeg = padEndDisp(`比例 ${a.reward_ratio != null ? (parseFloat(a.reward_ratio) * 100).toFixed(0) + "%" : "—"}`, 11);
+              const thrSeg = padEndDisp(`門檻 ${minAmt > 0 ? minAmt : "—"}${net}${auto}`, 26);
+              const balSeg = `餘額 ${a.amount}${minAmt > 0 ? ` (${((amt / minAmt) * 100).toFixed(0)}%)` : ""}`;
               return h(
-                "box",
-                { key: a.coin, style: { flexDirection: "row", justifyContent: "space-between" } },
-                h("text", { fg: C.text }, a.main ? `${a.coin} 主幣` : a.coin),
-                h("text", { fg: C.dim }, `比例 ${a.reward_ratio != null ? (parseFloat(a.reward_ratio) * 100).toFixed(0) + "%" : "—"}`),
-                h("text", { fg: C.dim }, `門檻 ${minAmt > 0 ? minAmt : "—"}${net}${auto}`),
-                h("text", { fg: C.green }, `餘額 ${a.amount}${minAmt > 0 ? ` (${((amt / minAmt) * 100).toFixed(0)}%)` : ""}`)
+                "text",
+                { key: a.coin, fg: C.text },
+                `${coinSeg} `,
+                h("span", { fg: C.dim }, `${ratioSeg} ${thrSeg} `),
+                h("span", { fg: C.green }, balSeg)
               );
             })
           )
