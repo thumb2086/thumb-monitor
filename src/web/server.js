@@ -26,6 +26,8 @@ const HERE = __dirname;
 const OC_DIR = path.join(HERE, "..", "ocstats");
 const INDEX = path.join(HERE, "..", "..", "web", "index.html");
 const STATIC = path.join(HERE, "..", "..", "web");
+// 首頁供應時把 __VERSION__ 換成實際版本號，避免前端寫死版本在發版後漂移
+const VERSION = require("../../package.json").version;
 
 let ocChild = null;
 
@@ -78,7 +80,7 @@ function sendJson(res, data, status = 200) {
 
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml" };
 
-function serveStatic(res, file) {
+function serveStatic(res, file, isIndex = false) {
   fs.readFile(file, (err, data) => {
     if (err) {
       res.writeHead(404);
@@ -86,14 +88,14 @@ function serveStatic(res, file) {
       return;
     }
     res.writeHead(200, { "Content-Type": MIME[path.extname(file)] || "application/octet-stream" });
-    res.end(data);
+    res.end(isIndex ? data.toString("utf8").replaceAll("__VERSION__", VERSION) : data);
   });
 }
 
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url || "/", `http://127.0.0.1:${PORT}`).pathname;
 
-  if (u === "/" ) return serveStatic(res, INDEX);
+  if (u === "/" ) return serveStatic(res, INDEX, true);
   if (u === "/app.js" || u === "/style.css") return serveStatic(res, path.join(STATIC, u.slice(1)));
 
   if (u === "/api/mining") {

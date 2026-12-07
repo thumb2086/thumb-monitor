@@ -4,8 +4,11 @@
 // 執行：bun test/verify-width.mjs（repo 根目錄執行）
 import { testRender } from "@opentui/react/test-utils";
 import React from "react";
+import fs from "node:fs";
 import { App as OcApp } from "../src/tui/ocstats-app.cjs";
 import { App as MiningApp } from "../src/mining/app.cjs";
+import { App as TradingApp } from "../src/trading/app.cjs";
+import { UnifiedFrame } from "../src/tui/index.mjs";
 
 const h = React.createElement;
 
@@ -48,6 +51,36 @@ const miningData = {
   ],
 };
 
+function fillTs(hh, mm) {
+  const d = new Date();
+  d.setHours(hh, mm, 0, 0);
+  return d.getTime();
+}
+
+const tradingData = {
+  at: Date.now(),
+  hyper: {
+    account: { value: 3.13, marginUsed: 3.13 },
+    positions: [
+      { coin: "BTC", side: "LONG", leverage: 10, size: 0.00032, entry: 45933, mark: 47552, uPnl: 0.501, roe: 34.2, liq: 41913 },
+      { coin: "ETH", side: "LONG", leverage: 10, size: 0.0074, entry: 1466.8, mark: 1480.2, uPnl: 0.099, roe: 9.1, liq: 1347.9 },
+    ],
+    stats: {
+      trades: 119, wins: 31, losses: 31, winRate: 50, realized: -1.485, fees: 2.853, builder: 1.705, net: -6.044, liquidations: 4,
+      byCoin: [
+        { coin: "xyz:NVDA", fills: 20, fees: 0.192, realized: 1.006 },
+        { coin: "BTC", fills: 72, fees: 2.217, realized: -1.403 },
+      ],
+    },
+    fills: [
+      { time: fillTs(23, 44), tid: 1, coin: "BTC", side: "S", dir: "Close Long", px: "47552.00", sz: "0.00105", closedPnl: "-0.017" },
+      { time: fillTs(22, 31), tid: 2, coin: "TSLA", side: "B", dir: "Close Short", px: "360.51", sz: "0.034", closedPnl: "0.372" },
+      { time: fillTs(20, 44), tid: 3, coin: "xyz:NVDA", side: "S", dir: "Open Short", px: "139.29", sz: "0.185", closedPnl: "0.696" },
+    ],
+  },
+  solana: { sol: 0.0136, solPrice: 61.55, totalUsd: 0.84, tokens: [{ mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", amount: 1.5, valueUsd: 1.5 }] },
+};
+
 let fails = 0;
 function check(label, cond) {
   console.log(`${cond ? "PASS" : "FAIL"} ${label}`);
@@ -82,6 +115,36 @@ for (const w of [80, 56]) {
   const trend = lineWith(of, "█");
   check(`oc@${w} 趨勢列單行（長條與會話數同行）`, trend.includes("會話"));
   if (w === 80) console.log("----- oc@80 -----\n" + of.split("\n").filter((l) => l.trim()).slice(0, 30).join("\n"));
+}
+
+for (const w of [160, 80, 56]) {
+  const tf = await snap(TradingApp, { data: tradingData, interval: 10, loading: false, error: null, width: w }, `TRADING@${w}`);
+  const fill = lineWith(tf, "23:44");
+  check(`trading@${w} 成交列單行（時間與方向價格同行）`, fill.includes("SELL") && fill.includes("$"));
+  if (w >= 80) {
+    const pos = lineWith(tf, "ROE");
+    check(`trading@${w} 持倉列單行（未實現與 ROE 同行）`, pos.includes("未實現"));
+    const byc = lineWith(tf, "xyz:NV");
+    check(`trading@${w} 分帳列單行（幣種與損益同行）`, byc.includes("$1.01"));
+  }
+  if (w === 160) console.log("----- trading@160 -----\n" + tf.split("\n").filter((l) => l.trim()).slice(0, 34).join("\n"));
+}
+
+// 版本號常駐顯示：UnifiedFrame 的 TabBar 右側應出現目前 package.json 的版本
+{
+  const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  const s = await testRender(
+    h(UnifiedFrame, { renderer: null, opts: { interval: 9999, web: false, ocDays: 7 }, registerRefresh: () => {}, getRefresh: () => null }),
+    { width: 100, height: 24 }
+  );
+  try {
+    await new Promise((r) => setTimeout(r, 1200));
+    await s.renderOnce();
+    const frame = s.captureCharFrame();
+    check(`TabBar 顯示版本號 v${pkg.version}`, frame.includes(`v${pkg.version}`));
+  } finally {
+    s.renderer.destroy();
+  }
 }
 
 console.log(fails === 0 ? "ALL PASS" : `${fails} FAIL`);

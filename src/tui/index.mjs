@@ -28,6 +28,7 @@ import { App as TradingApp } from "../trading/app.cjs";
 import { App as OcApp } from "./ocstats-app.cjs";
 
 const require = createRequire(import.meta.url);
+const VERSION = require("../../package.json").version;
 const { fetchMining } = require("../mining/data.cjs");
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -93,7 +94,7 @@ const TABS = ["Mining", "Trading", "OC Stats"];
 function TabBar({ active }) {
   return h(
     "box",
-    { style: { flexDirection: "row", backgroundColor: C.panel, paddingLeft: 1 } },
+    { style: { flexDirection: "row", backgroundColor: C.panel, paddingLeft: 1, paddingRight: 1 } },
     ...TABS.map((t, i) =>
       h(
         "box",
@@ -107,7 +108,10 @@ function TabBar({ active }) {
         },
         h("text", { fg: i === active ? C.bg : C.dim }, `[${t}]`)
       )
-    )
+    ),
+    // 版本號常駐右側，任何分頁都看得到現在跑的是哪一版
+    h("box", { style: { flexGrow: 1 } }),
+    h("text", { fg: C.dim, wrapMode: "none", truncate: true }, `v${VERSION}`)
   );
 }
 

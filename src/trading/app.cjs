@@ -46,6 +46,37 @@ function pnlColor(n) {
   if (n == null || !Number.isFinite(n)) return C.dim;
   return n > 0 ? C.green : n < 0 ? C.red : C.dim;
 }
+
+// 顯示寬度工具：CJK 全形字算 2 格，避免多欄版面在終端上對不齊。
+function vw(s) {
+  let w = 0;
+  for (const ch of String(s)) {
+    const c = ch.codePointAt(0);
+    const wide =
+      (c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0x303e) || (c >= 0x3041 && c <= 0xa4cf) ||
+      (c >= 0xac00 && c <= 0xd7a3) || (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe6f) ||
+      (c >= 0xff00 && c <= 0xff60) || (c >= 0xffe0 && c <= 0xffe6) || (c >= 0x20000 && c <= 0x3fffd);
+    w += wide ? 2 : 1;
+  }
+  return w;
+}
+function padEndDisp(s, w) {
+  s = String(s);
+  const d = vw(s);
+  return d >= w ? s : s + " ".repeat(w - d);
+}
+function truncDisp(s, w) {
+  s = String(s);
+  let out = "";
+  let d = 0;
+  for (const ch of s) {
+    const cw = vw(ch);
+    if (d + cw > w) break;
+    out += ch;
+    d += cw;
+  }
+  return out;
+}
 function clock(ts) {
   const d = new Date(ts);
   const p = (x) => String(x).padStart(2, "0");
@@ -85,7 +116,7 @@ function Row({ label, value, valueFg, labelFg = C.dim }) {
   );
 }
 
-function App({ data, interval, loading, error }) {
+function App({ data, interval, loading, error, width = 100 }) {
   const hyper = data?.hyper || {};
   const sol = data?.solana || {};
   const stats = hyper.stats || {};
@@ -94,6 +125,10 @@ function App({ data, interval, loading, error }) {
   const fills = (hyper.fills || []).slice().sort((a, b) => (b.time || 0) - (a.time || 0)).slice(0, 8);
 
   const unreal = positions.reduce((s, p) => s + (p.uPnl || 0), 0);
+  // 面板可用寬度：多欄列一律改單一 text 定寬排版（不用 flex space-between，否則每列內容寬不同、欄位左右漂移）；
+  // 寬度依終端寬度封頂，wrapMode none 保底防換行錯位。halfW 為左右並排面板的可用寬度。
+  const innerW = Math.max(24, (Number(width) || 100) - 6);
+  const halfW = Math.max(24, Math.floor((Number(width) || 100) / 2) - 6);
 
   return h(
     "box",
@@ -111,27 +146,19 @@ function App({ data, interval, loading, error }) {
       )
     ),
 
-    // 帳戶總覽
+    // 帳戶總覽（單欄 label:值：左右兩欄無間隔時左欄的值會與右欄標籤黏在一起，改單欄避免碰撞）
     h(
       Panel,
       { title: "帳戶總覽" },
       h(
         "box",
-        { style: { flexDirection: "row", paddingLeft: 1, paddingRight: 1 } },
-        h(
-          "box",
-          { style: { flexGrow: 1, flexDirection: "column" } },
-          h(Row, { label: "Hyperliquid 淨值", value: usd(acct.value) }),
-          h(Row, { label: "已用保證金", value: usd(acct.marginUsed) }),
-          h(Row, { label: "未實現損益", value: `${money(unreal, 3)} (${pnlColor(unreal) === C.green ? "+" : ""}${usd(unreal)})`, valueFg: pnlColor(unreal) })
-        ),
-        h(
-          "box",
-          { style: { flexGrow: 1, flexDirection: "column" } },
-          h(Row, { label: "Solana 現貨", value: usd(sol.totalUsd) }),
-          h(Row, { label: "SOL 餘額", value: `${(sol.sol || 0).toFixed(4)} @ ${usd(sol.solPrice)}` }),
-          h(Row, { label: "SPL 代幣", value: `${(sol.tokens || []).length} 種` })
-        )
+        { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+        h(Row, { label: "Hyperliquid 淨值", value: usd(acct.value) }),
+        h(Row, { label: "已用保證金", value: usd(acct.marginUsed) }),
+        h(Row, { label: "未實現損益", value: `${money(unreal, 3)} (${pnlColor(unreal) === C.green ? "+" : ""}${usd(unreal)})`, valueFg: pnlColor(unreal) }),
+        h(Row, { label: "Solana 現貨", value: usd(sol.totalUsd) }),
+        h(Row, { label: "SOL 餘額", value: `${(sol.sol || 0).toFixed(4)} @ ${usd(sol.solPrice)}` }),
+        h(Row, { label: "SPL 代幣", value: `${(sol.tokens || []).length} 種` })
       )
     ),
 
@@ -144,22 +171,23 @@ function App({ data, interval, loading, error }) {
         : h(
             "box",
             { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
-            ...positions.map((p) =>
-              h(
-                "box",
-                { key: p.coin, style: { flexDirection: "row", justifyContent: "space-between" } },
-                h(
-                  "text",
-                  { fg: p.side === "LONG" ? C.green : C.red, wrapMode: "none", truncate: true },
-                  `${p.side === "LONG" ? "▲" : "▼"} ${p.coin} ${p.leverage ? p.leverage + "x" : ""}`
-                ),
-                h("text", { fg: C.text, wrapMode: "none", truncate: true }, `量 ${p.size} @ ${usd(p.entry)}`),
-                h("text", { fg: C.dim, wrapMode: "none", truncate: true }, `現 ${usd(p.mark)}`),
-                h("text", { fg: pnlColor(p.uPnl), wrapMode: "none", truncate: true }, `未實現 ${money(p.uPnl, 3)}`),
-                h("text", { fg: pnlColor(p.roe), wrapMode: "none", truncate: true }, `ROE ${pct(p.roe)}`),
-                h("text", { fg: C.dim, wrapMode: "none", truncate: true }, `清算 ${p.liq ? usd(p.liq, 0) : "—"}`)
-              )
-            )
+            ...positions.map((p) => {
+              // 單列定寬：左段定寬、數字段右對齊；太窄時省略清算段。整列單一 text，欄位不會漂移。
+              const showLiq = innerW >= 84;
+              const leftTxt = `${p.side === "LONG" ? "▲" : "▼"} ${p.coin} ${p.leverage ? p.leverage + "x" : ""}`;
+              const leftW = Math.max(8, Math.min(16, innerW - (showLiq ? 79 : 66)));
+              const seg = (s, w) => String(s).padStart(w);
+              return h(
+                "text",
+                { key: p.coin, fg: C.text, wrapMode: "none", truncate: true },
+                h("span", { fg: p.side === "LONG" ? C.green : C.red }, padEndDisp(truncDisp(leftTxt, leftW), leftW)),
+                h("span", { fg: C.text }, ` ${seg(`量 ${p.size} @ ${usd(p.entry)}`, 22)}`),
+                h("span", { fg: C.dim }, ` ${seg(`現 ${usd(p.mark)}`, 13)}`),
+                h("span", { fg: pnlColor(p.uPnl) }, ` ${seg(`未實現 ${money(p.uPnl, 3)}`, 13)}`),
+                h("span", { fg: pnlColor(p.roe) }, ` ${seg(`ROE ${pct(p.roe)}`, 9)}`),
+                ...(showLiq ? [h("span", { fg: C.dim }, ` ${seg(`清算 ${p.liq ? usd(p.liq, 0) : "—"}`, 12)}`)] : [])
+              );
+            })
           )
     ),
 
@@ -191,15 +219,19 @@ function App({ data, interval, loading, error }) {
           : h(
               "box",
               { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
-              ...(stats.byCoin || []).map((c) =>
-                h(
-                  "box",
-                  { key: c.coin, style: { flexDirection: "row", justifyContent: "space-between" } },
-                  h("text", { fg: C.text, wrapMode: "none", truncate: true }, c.coin),
-                  h("text", { fg: C.dim, wrapMode: "none", truncate: true }, `${c.fills} 筆 · 費 ${usd(c.fees)}`),
-                  h("text", { fg: pnlColor(c.realized), wrapMode: "none", truncate: true }, usd(c.realized))
-                )
-              )
+              ...(stats.byCoin || []).map((c) => {
+                // 單列定寬（半寬面板）：幣種／筆數費用定寬、損益右對齊。
+                const coinW = Math.max(6, Math.min(14, halfW - 34));
+                const midW = Math.max(10, halfW - coinW - 14);
+                const midTxt = `${c.fills} 筆 · 費 ${usd(c.fees)}`;
+                return h(
+                  "text",
+                  { key: c.coin, fg: C.text, wrapMode: "none", truncate: true },
+                  `${padEndDisp(truncDisp(c.coin, coinW), coinW)} `,
+                  h("span", { fg: C.dim }, `${padEndDisp(truncDisp(midTxt, midW), midW)} `),
+                  h("span", { fg: pnlColor(c.realized) }, String(usd(c.realized)).padStart(12))
+                );
+              })
             )
       )
     ),
@@ -216,16 +248,21 @@ function App({ data, interval, loading, error }) {
             ...fills.map((f) => {
               const cp = parseFloat(f.closedPnl || "0");
               const [hh, mm] = clock(f.time).split(":");
+              // 單列定寬：時間／幣種／方向／類型／價格／數量／損益欄寬固定，欄位垂直對齊；太窄時省略類型段。
+              const dirW = innerW >= 70 ? 13 : innerW >= 56 ? 10 : 0;
+              const coinW = Math.max(4, Math.min(8, innerW - 48 - dirW));
+              const coinSeg = padEndDisp(truncDisp(String(f.coin || "").replace(/^xyz:/, ""), coinW), coinW);
+              const seg = (s, w) => String(s).padStart(w);
               return h(
-                "box",
-                { key: `${f.time}-${f.tid}`, style: { flexDirection: "row", justifyContent: "space-between" } },
-                h("text", { fg: C.dim, wrapMode: "none", truncate: true }, `${hh}:${mm}`),
-                h("text", { fg: C.text, wrapMode: "none", truncate: true }, String(f.coin || "").replace(/^xyz:/, "")),
-                h("text", { fg: f.side === "B" ? C.green : C.red, wrapMode: "none", truncate: true }, f.side === "B" ? "BUY " : "SELL"),
-                h("text", { fg: C.dim, wrapMode: "none", truncate: true }, f.dir || ""),
-                h("text", { fg: C.text, wrapMode: "none", truncate: true }, usd(parseFloat(f.px), 2)),
-                h("text", { fg: C.dim, wrapMode: "none", truncate: true }, String(parseFloat(f.sz))),
-                h("text", { fg: pnlColor(cp), wrapMode: "none", truncate: true }, cp ? money(cp, 3) : "—")
+                "text",
+                { key: `${f.time}-${f.tid}`, fg: C.text, wrapMode: "none", truncate: true },
+                `${hh}:${mm} `,
+                h("span", { fg: C.text }, `${coinSeg} `),
+                h("span", { fg: f.side === "B" ? C.green : C.red }, `${padEndDisp(f.side === "B" ? "BUY" : "SELL", 4)} `),
+                ...(dirW > 0 ? [h("span", { fg: C.dim }, `${padEndDisp(truncDisp(f.dir || "", dirW), dirW)} `)] : []),
+                h("span", { fg: C.text }, seg(usd(parseFloat(f.px), 2), 12)),
+                h("span", { fg: C.dim }, ` ${seg(String(parseFloat(f.sz)), 10)}`),
+                h("span", { fg: pnlColor(cp) }, ` ${seg(cp ? money(cp, 3) : "—", 10)}`)
               );
             })
           )
@@ -240,15 +277,18 @@ function App({ data, interval, loading, error }) {
         : h(
             "box",
             { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
-            ...(sol.tokens || []).map((t) =>
-              h(
-                "box",
-                { key: t.mint, style: { flexDirection: "row", justifyContent: "space-between" } },
-                h("text", { fg: C.text, wrapMode: "none", truncate: true }, t.mint ? t.mint.slice(0, 6) + "…" : "?"),
-                h("text", { fg: C.dim, wrapMode: "none", truncate: true }, `${t.amount}`),
-                h("text", { fg: C.text, wrapMode: "none", truncate: true }, usd(t.valueUsd))
-              )
-            )
+            ...(sol.tokens || []).map((t) => {
+              // 單列定寬：代幣定寬、數量與估值右對齊。
+              const mintW = Math.max(6, Math.min(12, innerW - 30));
+              const mintSeg = padEndDisp(truncDisp(t.mint ? t.mint.slice(0, 6) + "…" : "?", mintW), mintW);
+              return h(
+                "text",
+                { key: t.mint, fg: C.text, wrapMode: "none", truncate: true },
+                `${mintSeg} `,
+                h("span", { fg: C.dim }, ` ${String(t.amount).padStart(16)}`),
+                h("span", { fg: C.text }, ` ${String(usd(t.valueUsd)).padStart(12)}`)
+              );
+            })
           )
     ),
 
