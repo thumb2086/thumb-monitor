@@ -105,7 +105,7 @@ export async function fetchHyperliquid(user = DEFAULT_HL) {
 /** 依成交逐筆聚合：勝率、已實現、手續費、各標的分帳。 */
 function summarizeFills(fills) {
   if (!Array.isArray(fills) || fills.length === 0) {
-    return { trades: 0, wins: 0, losses: 0, winRate: 0, realized: 0, fees: 0, builder: 0, net: 0, liquidations: 0, volume: 0, maxDrawdown: 0, byCoin: {} };
+    return { trades: 0, wins: 0, losses: 0, winRate: 0, realized: 0, fees: 0, builder: 0, net: 0, liquidations: 0, volume: 0, maxDrawdown: 0, equityCurve: [], byCoin: {} };
   }
   let realized = 0;
   let fees = 0;
@@ -143,8 +143,10 @@ function summarizeFills(fills) {
   let cum = 0;
   let peak = 0;
   let maxDrawdown = 0;
+  const equityCurve = [];
   for (const f of chronological) {
     cum += parseFloat(f.closedPnl || "0") - parseFloat(f.fee || "0") - parseFloat(f.builderFee || "0");
+    equityCurve.push({ t: f.time || 0, cum: Math.round(cum * 10000) / 10000 });
     if (cum > peak) peak = cum;
     if (peak - cum > maxDrawdown) maxDrawdown = peak - cum;
   }
@@ -161,6 +163,7 @@ function summarizeFills(fills) {
     liquidations,
     volume,
     maxDrawdown,
+    equityCurve,
     byCoin: Object.values(byCoin).sort((a, b) => b.realized - a.realized),
   };
 }

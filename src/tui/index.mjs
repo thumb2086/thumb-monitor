@@ -22,7 +22,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { fetchAll } from "../trading/api.mjs";
-import { fetchStats, stopServer } from "../ocstats/client.mjs";
+import { fetchStats, fetchQuota, fetchReport, stopServer } from "../ocstats/client.mjs";
 import { App as MiningApp, h } from "../mining/app.cjs";
 import { App as TradingApp } from "../trading/app.cjs";
 import { App as OcApp } from "./ocstats-app.cjs";
@@ -116,7 +116,7 @@ function TabBar({ active }) {
 }
 
 function Root({ opts, registerRefresh, tab, setTab, ocDays, ocSort, renderer, sbRefs }) {
-  const [data, setData] = useState({ mining: null, trading: null, oc: null, heat: null });
+  const [data, setData] = useState({ mining: null, trading: null, oc: null, heat: null, quota: null, report: null });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const busy = useRef(false);
@@ -134,8 +134,19 @@ function Root({ opts, registerRefresh, tab, setTab, ocDays, ocSort, renderer, sb
         const t = await fetchAll({ hl: opts.hl, sol: opts.sol });
         setData((d) => ({ ...d, trading: t }));
       } else {
-        const [o, heat] = await Promise.all([fetchStats(ocDays || 7), fetchStats(90).catch(() => null)]);
-        setData((d) => ({ ...d, oc: o, heat: heat && heat.trend ? heat.trend : d.heat }));
+        const [o, heat, quota, rep] = await Promise.all([
+          fetchStats(ocDays || 7),
+          fetchStats(90).catch(() => null),
+          fetchQuota().catch(() => null),
+          fetchReport(ocDays || 7).catch(() => null),
+        ]);
+        setData((d) => ({
+          ...d,
+          oc: o,
+          heat: heat && heat.trend ? heat.trend : d.heat,
+          quota: quota || d.quota,
+          report: rep && rep.ready && rep.report ? rep.report : d.report,
+        }));
       }
     } catch (e) {
       setError(e.message);
@@ -163,7 +174,7 @@ function Root({ opts, registerRefresh, tab, setTab, ocDays, ocSort, renderer, sb
   let panel;
   if (tab === 0) panel = h(MiningApp, { data: data.mining, interval: opts.interval, loading, error, width: termW, height: termH, sbRef: sbRefs?.[0] });
   else if (tab === 1) panel = h(TradingApp, { data: data.trading, interval: opts.interval, loading, error, width: termW, height: termH, sbRef: sbRefs?.[1] });
-  else panel = h(OcApp, { data: data.oc, days: ocDays || 7, sortKey: ocSort || "cost", interval: opts.interval, loading, error, width: termW, height: termH, heatTrend: data.heat, sbRef: sbRefs?.[2] });
+  else panel = h(OcApp, { data: data.oc, days: ocDays || 7, sortKey: ocSort || "cost", interval: opts.interval, loading, error, width: termW, height: termH, heatTrend: data.heat, quota: data.quota, report: data.report, sbRef: sbRefs?.[2] });
 
   return h(
     "box",
@@ -186,6 +197,8 @@ export async function runUnified(opts = {}) {
   fetchAll({ hl: opts.hl, sol: opts.sol }).catch(() => {});
   fetchStats(opts.ocDays || 7).catch(() => {});
   fetchStats(90).catch(() => {});
+  fetchQuota().catch(() => {});
+  fetchReport(opts.ocDays || 7).catch(() => {});
   const ctx = { refresh: null };
 
   const root = createRoot(renderer);

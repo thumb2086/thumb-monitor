@@ -89,6 +89,17 @@ function demoMiner(coin) {
 // 算力歷史（程序內累積）：每次 fetchMining 成功記一筆 1m 算力，給 TUI sparkline 與 Web 曲線圖用。
 // 上限 120 筆（約 20 分鐘 @10s 間隔），舊資料自動淘汰。
 const liveHashHistory = [];
+const liveDiffHistory = [];
+function demoDiffHistory(base) {
+  const now = Date.now();
+  const pts = [];
+  for (let i = 59; i >= 0; i--) {
+    const w = 1 + 0.02 * Math.sin(i / 6.1) + 0.008 * Math.sin(i / 2.3);
+    pts.push({ t: now - i * 10000, d: Math.round(base * w) });
+  }
+  pts.push({ t: now, d: base });
+  return pts;
+}
 function demoHashHistory(baseHs) {
   const now = Date.now();
   const pts = [];
@@ -267,6 +278,18 @@ async function fetchMining(opts = {}) {
     hashHistory = [...liveHashHistory];
   }
 
+  // 網路難度歷史（比照算力歷史，上限 120 筆）
+  let diffHistory;
+  if (demo) {
+    diffHistory = demoDiffHistory(pearl && pearl.difficulty ? pearl.difficulty : 51798493);
+  } else {
+    if (pearl && pearl.difficulty) {
+      liveDiffHistory.push({ t: Date.now(), d: pearl.difficulty });
+      if (liveDiffHistory.length > 120) liveDiffHistory.shift();
+    }
+    diffHistory = [...liveDiffHistory];
+  }
+
   return {
     gpuRows,
     miner,
@@ -279,6 +302,7 @@ async function fetchMining(opts = {}) {
     hasCreds: !!creds,
     credsSource: creds ? creds.source : null,
     hashHistory,
+    diffHistory,
     at: Date.now(),
   };
 }

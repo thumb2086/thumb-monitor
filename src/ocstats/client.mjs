@@ -53,6 +53,22 @@ export async function fetchStats(days = 7) {
   return r.json();
 }
 
+/** 取 OpenRouter 額度（子服務 /api/openrouter-quota）。 */
+export async function fetchQuota() {
+  const p = await ensureServer();
+  const r = await fetch(`http://127.0.0.1:${p}/api/openrouter-quota`);
+  if (!r.ok) throw new Error(`oc quota HTTP ${r.status}`);
+  return r.json();
+}
+
+/** 取報表（含 breakdown/pricing；ready=false 表示還在背景建置）。 */
+export async function fetchReport(days = 7) {
+  const p = await ensureServer();
+  const r = await fetch(`http://127.0.0.1:${p}/api/report?days=${days}`);
+  if (!r.ok) throw new Error(`oc report HTTP ${r.status}`);
+  return r.json();
+}
+
 /** 關掉子行程（TUI 離開時呼叫）。 */
 export function stopServer() {
   if (child) {

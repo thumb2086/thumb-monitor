@@ -110,7 +110,7 @@ function Row({ label, value, valueFg, labelFg = C.dim }) {
   );
 }
 
-function App({ data, days, sortKey = "cost", interval, loading, error, width = 100, height = 40, heatTrend, sbRef }) {
+function App({ data, days, sortKey = "cost", interval, loading, error, width = 100, height = 40, heatTrend, quota, report, sbRef }) {
   const d = data?.data || {};
   const ov = d.overview || {};
   const cost = d.cost || {};
@@ -203,7 +203,9 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
               value: cost.marketTotal > 0 && cost.savedTotal != null ? `${((cost.savedTotal / cost.marketTotal) * 100).toFixed(1)}%` : "—",
               valueFg: C.green,
             }),
-            h(Row, { label: "市價總額", value: cost.marketTotal != null ? usd(cost.marketTotal, 0) : "—" })
+            h(Row, { label: "市價總額", value: cost.marketTotal != null ? usd(cost.marketTotal, 0) : "—" }),
+            h(Row, { label: "Tokens/日（含Cache）", value: ov.days > 0 ? big(Math.round(totalAll / ov.days)) : "—" }),
+            ...(cost.priceAsOf ? [h(Row, { label: "價格日期", value: String(cost.priceAsOf).slice(0, 10) })] : [])
           )
         : h("text", { fg: C.dim }, data?.loading ? " 首次載入，掃描資料庫中…" : " 無資料")
     ),
@@ -221,11 +223,13 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
             h(Row, { label: "Output", value: big(cost.output), valueFg: C.magenta }),
             h(Row, { label: "Reasoning", value: big(cost.reasoning) }),
             h(Row, { label: "Cache 讀", value: big(cost.cacheRead), valueFg: C.green }),
+            h(Row, { label: "Cache 寫", value: big(cost.cacheWrite) }),
             h(Row, { label: "Cache 佔比", value: cacheShare != null ? `${cacheShare.toFixed(1)}%` : "—", valueFg: C.green }),
             h(Row, { label: "均 Token/session", value: big(cost.avgTokensSession) }),
             h(Row, { label: "總 Token（含Cache）", value: big(totalAll), valueFg: C.cyan }),
             h(Row, { label: "中位 Token/session", value: big(cost.medianTokensSession) }),
-            ...(cost.unpricedTokens > 0 ? [h(Row, { label: "未計價 Token", value: big(cost.unpricedTokens), valueFg: C.red })] : [])
+            ...(cost.proxyShare != null ? [h(Row, { label: "代理估算佔比", value: `${Number(cost.proxyShare).toFixed(1)}%` })] : []),
+            ...(cost.unpricedTokens > 0 ? [h(Row, { label: "未計價 Token", value: `${big(cost.unpricedTokens)}${cost.unpricedRows > 0 ? `（${comma(cost.unpricedRows)} 模型）` : ""}`, valueFg: C.red })] : [])
           )
         : h("text", { fg: C.dim }, " —")
     ),
@@ -243,6 +247,9 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
               const s = [...(trend.sessions || [])].reverse().slice(-21);
               const c = [...(trend.cost || [])].reverse().slice(-21);
               const cr = [...(trend.cacheRead || [])].reverse().slice(-21);
+              const inp = [...(trend.input || [])].reverse().slice(-21);
+              const out = [...(trend.output || [])].reverse().slice(-21);
+              const rea = [...(trend.reasoning || [])].reverse().slice(-21);
               const lab = [...(trend.labels || [])].reverse().slice(-21);
               const mx = Math.max(1, ...s);
               const spark = (arr) => { const m2 = Math.max(1, ...arr); return arr.map((v) => BARS[Math.min(7, Math.floor((v / m2) * 8))]).join(""); };
@@ -252,6 +259,9 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
               return [
                 h("text", { key: "sp1", wrapMode: "none", truncate: true }, "sessions ", h("span", { fg: C.cyan }, spark(s))),
                 h("text", { key: "sp2", wrapMode: "none", truncate: true }, "cost     ", h("span", { fg: C.yellow }, spark(c))),
+                h("text", { key: "sp3", wrapMode: "none", truncate: true }, "input    ", h("span", { fg: C.magenta }, spark(inp))),
+                h("text", { key: "sp4", wrapMode: "none", truncate: true }, "output   ", h("span", { fg: "#a78bfa" }, spark(out))),
+                h("text", { key: "sp5", wrapMode: "none", truncate: true }, "reason   ", h("span", { fg: "#f472b6" }, spark(rea))),
                 ...s.map((v, i) => {
                 // 長條依可用寬度縮放（實心 █＋空白補齊），日期／會話數／花費同行單一 text，欄位永遠對齊。
                 const filled = Math.max(0, Math.round((v / mx) * barW));
@@ -281,10 +291,10 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
               { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
               ...(() => {
                 const byDate = {};
-                (heatTrend.dates || []).forEach((dt, i) => { byDate[dt] = (heatTrend.sessions || [])[i] || 0; });
+                (heatTrend.dates || []).forEach((dt, i) => { byDate[dt] = ((heatTrend.input || [])[i] || 0) + ((heatTrend.cacheRead || [])[i] || 0); });
                 const heatDays = days === -1 ? 90 : Math.max(1, days || 7);
                 const dates = [...(heatTrend.dates || [])].slice(0, heatDays).reverse();
-                const max = Math.max(1, ...((heatTrend.sessions || []).slice(0, heatDays)));
+                const max = Math.max(1, ...dates.map((dt) => byDate[dt] || 0));
                 const lvl = (v) => (v <= 0 ? 0 : v / max <= 0.2 ? 1 : v / max <= 0.45 ? 2 : v / max <= 0.7 ? 3 : 4);
                 const CH = ["░", "▒", "▓", "█", "█"];
                 const FG = [C.dim, "#2563eb", "#38bdf8", "#7dd3fc", "#e0f2fe"];
@@ -306,13 +316,67 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
                   rows.push(h("text", { key: `hw${r}`, fg: C.text, wrapMode: "none", truncate: true }, `${wd[r]} `, ...cells));
                 }
                 const active = dates.filter((dt) => (byDate[dt] || 0) > 0).length;
-                rows.push(h("text", { key: "hsum", fg: C.dim, wrapMode: "none", truncate: true }, `有活動 ${active} 天 · 最高 ${comma(max)} sessions/日 · ${dates[0] || ""} → ${dates[dates.length - 1] || ""}`));
+                rows.push(h("text", { key: "hsum", fg: C.dim, wrapMode: "none", truncate: true }, `有活動 ${active} 天 · 最高 ${big(max)} tokens/日 · ${dates[0] || ""} → ${dates[dates.length - 1] || ""}`));
                 return rows;
               })()
             )
           ),
         ]
       : []),    // 工具排行（移植自舊 oc-stats Web 元件：前 20 名，長條＋次數＋佔比）
+    ...(quota && (quota.accounts || []).length
+      ? [
+          h(
+            Panel,
+            { title: "OpenRouter 額度" },
+            h(
+              "box",
+              { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+              ...quota.accounts.map((a) => {
+                const pctU = a.limitUsd ? Math.min(100, ((a.usedUsd || 0) / a.limitUsd) * 100) : 0;
+                const barFill = Math.max(0, Math.round((pctU / 100) * 16));
+                const bar = "\u2588".repeat(barFill) + "\u2591".repeat(16 - barFill);
+                const main = a.limitUsd != null ? `${a.label} ${bar} 用 ${usd(a.usedUsd, 2)} / ${usd(a.limitUsd, 2)}` : `${a.label} 免費層`;
+                return h(
+                  "text",
+                  { key: a.label, fg: C.text, wrapMode: "none", truncate: true },
+                  main,
+                  a.remainingUsd != null ? h("span", { fg: C.dim }, ` \u00b7 剩 ${usd(a.remainingUsd, 2)}`) : null,
+                  a.budgetRemaining != null ? h("span", { fg: C.dim }, ` \u00b7 預算剩 ${usd(a.budgetRemaining, 2)}`) : null,
+                  a.freeModelDaily ? h("span", { fg: C.dim }, ` \u00b7 免費模型 ${a.freeModelDaily.used}/${a.freeModelDaily.limit}`) : null
+                );
+              })
+            )
+          ),
+        ]
+      : []),
+    ...(report && ((report.agents || []).length || (report.providers || []).length)
+      ? [
+          h(
+            Panel,
+            { title: "代理排行與定價依據 (report)" },
+            h(
+              "box",
+              { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+              h("text", { key: "__ah", fg: C.dim, wrapMode: "none", truncate: true }, "代理："),
+              ...(report.agents || []).slice(0, 8).map((a) =>
+                h("text", { key: a.agent, fg: C.text, wrapMode: "none", truncate: true },
+                  `${padEndDisp(truncDisp(a.agent, 18), 18)} ${String(comma(a.sessions)).padStart(6)} sessions `,
+                  h("span", { fg: C.yellow }, usd(a.cost, 2)),
+                  h("span", { fg: C.dim }, ` in ${big(a.tok_in)}/out ${big(a.tok_out)} cache ${big(a.cache_read)}`))
+              ),
+              h("text", { key: "__ph", fg: C.dim, wrapMode: "none", truncate: true }, "定價依據："),
+              ...(report.providers || []).slice(0, 8).map((p) => {
+                const nm = `${p.provider}/${p.model}`;
+                const kind = p.kind || (p.market == null || p.saved == null ? "unpriced" : typeof p.pricedAs === "string" ? (p.pricedAs.indexOf("proxy:") === 0 ? "proxy" : p.pricedAs === nm ? "exact" : "sibling") : p.pricedAs === true ? "exact" : "unpriced");
+                return h("text", { key: nm, fg: C.text, wrapMode: "none", truncate: true },
+                  `${padEndDisp(truncDisp(nm, 30), 30)} `,
+                  h("span", { fg: C.cyan }, kind),
+                  h("span", { fg: C.dim }, ` \u00b7 市價 ${p.market == null ? "\u2014" : usd(p.market, 2)} \u00b7 省 ${p.saved == null ? "\u2014" : usd(p.saved, 2)}`));
+              })
+            )
+          ),
+        ]
+      : []),
     h(
       Panel,
       { title: `工具排行 (${(d.tools || []).length} 種)` },

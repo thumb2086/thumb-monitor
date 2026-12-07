@@ -133,6 +133,15 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
     return sp;
   })() : "";
   const sparkRange = histPts.length >= 2 ? ` ${num(Math.min(...histPts) / 1e12, 1)}–${num(Math.max(...histPts) / 1e12, 1)} TH/s` : "";
+  const diffPts = (Array.isArray(data?.diffHistory) ? data.diffHistory : []).map((p) => p && p.d).filter((v) => v > 0);
+  const diffSpark = diffPts.length >= 2 ? (() => {
+    const maxV = Math.max(...diffPts);
+    const stride = Math.max(1, Math.ceil(diffPts.length / 48));
+    let sp = "";
+    for (let i = 0; i < diffPts.length; i += stride) sp += BARS[Math.min(7, Math.floor((diffPts[i] / maxV) * 8))];
+    return sp;
+  })() : "";
+  const diffRange = diffPts.length >= 2 ? ` ${num(Math.min(...diffPts) / 1e6, 1)}–${num(Math.max(...diffPts) / 1e6, 1)} M` : "";
 
   // 捲動 ref 由 Root 傳入（UnifiedFrame 統一處理 PgDn/j/k 捲動鍵）；單獨渲染時用本地 ref
   const localSb = React.useRef(null);
@@ -182,7 +191,13 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
           histPts.length >= 2
             ? h("span", { fg: C.green }, sparkStr)
             : h("span", { fg: C.dim }, `累積中 (${histPts.length} 筆)`),
-          h("span", { fg: C.dim }, sparkRange))
+          h("span", { fg: C.dim }, sparkRange)),
+        h("text", { wrapMode: "none", truncate: true, fg: C.text },
+          "難度曲線 ",
+          diffPts.length >= 2
+            ? h("span", { fg: "#c084fc" }, diffSpark)
+            : h("span", { fg: C.dim }, `累積中 (${diffPts.length} 筆)`),
+          h("span", { fg: C.dim }, diffRange))
       )
     ),
 

@@ -363,8 +363,21 @@ th.sorted{color:var(--text)}
       return panel("算力曲線（1m）", `${hist.length} 筆 · ${mn.toFixed(1)}–${mx.toFixed(1)} TH/s`, `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:120px;display:block"><polyline points="${pts}" fill="none" stroke="var(--mine)" stroke-width="2"/></svg><div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--faint)"><span>${fmtT(hist[0].t)}</span><span>現在 ${vals[vals.length - 1].toFixed(2)} TH/s</span><span>${fmtT(hist[hist.length - 1].t)}</span></div>`);
     })() : panel("算力曲線（1m）", "", empty(`累積中（已蒐集 ${hist.length} 筆，每 10 秒一筆）`));
 
+    const diffHist = (Array.isArray(s.diffHistory) ? s.diffHistory : []).filter((pp) => pp && pp.d > 0);
+    const diffChart = diffHist.length >= 2 ? (() => {
+      const W = 720, H = 120, PAD = 6;
+      const vals = diffHist.map((pp) => pp.d / 1e6);
+      const mn = Math.min(...vals), mx = Math.max(...vals);
+      const rg0 = mx - mn;
+      const rg = rg0 > 0 ? rg0 * 1.3 : Math.max(1, mx * 0.05);
+      const base = mn - (rg - rg0) / 2;
+      const pts = vals.map((v, i) => `${(PAD + (i * (W - PAD * 2)) / (vals.length - 1)).toFixed(1)},${(H - PAD - ((v - base) / rg) * (H - PAD * 2)).toFixed(1)}`).join(" ");
+      const fmtT = (tt) => { const d = new Date(tt); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+      return panel("網路難度", `${diffHist.length} 筆 · ${mn.toFixed(1)}–${mx.toFixed(1)} M`, `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:120px;display:block"><polyline points="${pts}" fill="none" stroke="#c084fc" stroke-width="2"/></svg><div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--faint)"><span>${fmtT(diffHist[0].t)}</span><span>現在 ${vals[vals.length - 1].toFixed(1)} M</span><span>${fmtT(diffHist[diffHist.length - 1].t)}</span></div>`);
+    })() : panel("網路難度", "", empty(`累積中（已蒐集 ${diffHist.length} 筆，每 10 秒一筆）`));
+
     return `<div class="kpis">${kp}</div>
-      <div class="grid" style="margin-bottom:12px">${hashChart}</div>
+      <div class="grid two" style="margin-bottom:12px">${hashChart}${diffChart}</div>
       <div class="grid" style="margin-bottom:12px">
         ${panel("GPU 即時狀態", `${gpus.length} 張`, gpuTable)}
       </div>
@@ -392,8 +405,6 @@ th.sorted{color:var(--text)}
       kpi("淨損益 (累計)", sgn(st.net), st.trades != null ? `${nf(st.trades)} 筆成交` : "", cls(st.net)),
       kpi("勝率", st.winRate != null ? pct(st.winRate) : (st.wins != null && st.losses != null ? pct(st.wins / Math.max(1, st.wins + st.losses) * 100) : "—"), `${nf(st.wins)} 勝 / ${nf(st.losses)} 負`),
       kpi("爆倉", nf(st.liquidations), st.fees != null ? `手續費 ${usd(st.fees, 2)}` : "", st.liquidations > 0 ? "neg" : ""),
-      kpi("成交量", usd(st.volume, 2), st.maxDrawdown != null ? `最大回撤 -${usd(st.maxDrawdown, 2)}` : ""),
-      kpi("成交量", usd(st.volume, 2), st.maxDrawdown != null ? `最大回撤 -${usd(st.maxDrawdown, 2)}` : ""),
       kpi("成交量", usd(st.volume, 2), st.maxDrawdown != null ? `最大回撤 -${usd(st.maxDrawdown, 2)}` : ""),
     ].join("");
 
@@ -437,6 +448,22 @@ th.sorted{color:var(--text)}
       ? `<table><thead><tr><th>時間</th><th>標的</th><th>方向</th><th>型別</th><th class="r">價格</th><th class="r">數量</th><th class="r">已實現</th></tr></thead><tbody>${fillRows}</tbody></table>`
       : empty("無成交記錄");
 
+    const eq = (Array.isArray(st.equityCurve) ? st.equityCurve : []).filter((pp) => pp && pp.cum != null);
+    const eqPanel = eq.length >= 2 ? (() => {
+      const W = 720, H = 120, PAD = 8;
+      const vals = eq.map((pp) => pp.cum);
+      const mn = Math.min(0, ...vals), mx = Math.max(0, ...vals);
+      const rg0 = mx - mn || 1;
+      const rg = rg0 * 1.15;
+      const base = mn - (rg - rg0) / 2;
+      const Y = (v) => H - PAD - ((v - base) / rg) * (H - PAD * 2);
+      const pts = vals.map((v, i) => `${(PAD + (i * (W - PAD * 2)) / (vals.length - 1)).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+      const last = vals[vals.length - 1];
+      const col = last >= 0 ? "#4ade80" : "#f87171";
+      const fmtT = (tt) => { const d = new Date(tt); return `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+      return `<div class="grid" style="margin-bottom:12px">${panel("累計淨損益曲線", `${vals.length} 筆 · 現在 ${sgn(last, 2)}`, `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:120px;display:block"><line x1="0" x2="${W}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" stroke="rgba(148,163,184,.35)" stroke-dasharray="4 4"/><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2"/></svg><div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--faint)"><span>${fmtT(eq[0].t)}</span><span>峰 ${sgn(mx, 2)} · 谷 ${sgn(mn, 2)}</span><span>${fmtT(eq[eq.length - 1].t)}</span></div>`)}</div>`;
+    })() : "";
+
     const toks = (sol.tokens || []).filter((t) => (t.valueUsd || 0) >= 0.01).sort((a, b) => (b.valueUsd || 0) - (a.valueUsd || 0));
     const tokRows = toks.slice(0, 10).map((t) => `<tr>
       <td class="mono muted" title="${esc(t.mint || "")}">${esc((t.symbol || t.mint || "?").slice(0, 10))}</td>
@@ -452,6 +479,7 @@ th.sorted{color:var(--text)}
     </div>`;
 
     return `<div class="kpis">${kp}</div>
+      ${eqPanel}
       <div class="grid" style="margin-bottom:12px">${panel("永續持倉", pos.length ? `${pos.length} 筆` : "", posTable)}</div>
       <div class="grid two" style="margin-bottom:12px">
         ${panel("各標的損益", "", bcTable)}
@@ -478,7 +506,7 @@ th.sorted{color:var(--text)}
       kpi("Messages", big(ov.messages)),
       kpi("總花費", usd(c.total, 2), `日均 ${usd(c.avgDay, 2)}`),
       kpi("省下 (估算)", c.savedTotal != null ? usd(c.savedTotal, 0) : "—", c.marketTotal ? `市價 ${usd(c.marketTotal, 0)} · ${pct((c.savedTotal / c.marketTotal) * 100, 0)}` : "", "up"),
-      kpi("總 Token", big(totalAll), c.unpricedTokens > 0 ? `含 ${big(c.unpricedTokens)} 未計價` : `Input ${big(c.input)}`),
+      kpi("總 Token", big(totalAll), c.unpricedTokens > 0 ? `含 ${big(c.unpricedTokens)} 未計價${c.unpricedRows > 0 ? ` · ${nf(c.unpricedRows)} 模型` : ""}` : `Input ${big(c.input)}`),
       kpi("Cache 命中", big(c.cacheRead), c.cacheRead + c.input > 0 ? `佔 ${pct((c.cacheRead / (c.cacheRead + c.input)) * 100, 0)}` : "—", ""),
     ].join("");
 
@@ -489,11 +517,12 @@ th.sorted{color:var(--text)}
       const rawLabels = [...(tr.dates || tr.labels || [])].reverse();
       const labels = rawLabels.map((s) => (typeof s === "string" && /^\d{4}-\d{2}-\d{2}/.test(s) ? `${s.slice(5, 7)}/${s.slice(8, 10)}` : s));
       const rev = (a) => [...(a || [])].reverse();
+      const tipAt = (i) => `${labels[i] || ""} · ${nf(rev(tr.sessions)[i] || 0)} sessions · In ${big(rev(tr.input)[i] || 0)} / Out ${big(rev(tr.output)[i] || 0)} · 推理 ${big(rev(tr.reasoning)[i] || 0)} · Cache ${big(rev(tr.cacheRead)[i] || 0)} · ${usd(rev(tr.cost)[i] || 0, 3)}`;
       const mini = (arr, fmt, bg) => {
         const vals = rev(arr);
         const m = Math.max(0, ...vals);
         const showVal = vals.length <= 14;
-        const bars = vals.map((v, i) => `<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;min-width:0" title="${esc(labels[i] || "")}：${fmt(v)}">
+        const bars = vals.map((v, i) => `<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;min-width:0" title="${esc(tipAt(i))}">
           <div class="mono" style="font-size:9px;color:var(--dim)">${showVal && v ? fmt(v) : ""}</div>
           <div style="width:100%;height:${m > 0 ? Math.max(2, Math.round((v / m) * 64)) : 2}px;background:${bg};border-radius:2px 2px 0 0"></div>
         </div>`).join("");
@@ -507,6 +536,7 @@ th.sorted{color:var(--text)}
         + sub("Sessions", mini(tr.sessions, (v) => nf(v), "linear-gradient(180deg,var(--oc),rgba(56,189,248,.2))"))
         + sub("Input", mini(tr.input, (v) => big(v), "linear-gradient(180deg,#c084fc,rgba(192,132,252,.2))"))
         + sub("Cache 讀", mini(tr.cacheRead, (v) => big(v), "linear-gradient(180deg,#4ade80,rgba(74,222,128,.18))"))
+        + sub("Reasoning", mini(tr.reasoning, (v) => big(v), "linear-gradient(180deg,#f472b6,rgba(244,114,182,.18))"))
         + sub("花費", mini(tr.cost, (v) => usd(v, 4), "linear-gradient(180deg,#fbbf24,rgba(251,191,36,.18))"))
         + `</div>`;
     })();
@@ -516,10 +546,11 @@ th.sorted{color:var(--text)}
       const tr90 = (state.data90 && state.data90.trend) || tr;
       if (!tr90 || !(tr90.dates || []).length) return "";
       const byDate = {};
-      (tr90.dates || []).forEach((dt, i) => { byDate[dt] = (tr90.sessions || [])[i] || 0; });
+      const sessByDate = {};
+      (tr90.dates || []).forEach((dt, i) => { byDate[dt] = ((tr90.input || [])[i] || 0) + ((tr90.cacheRead || [])[i] || 0); sessByDate[dt] = (tr90.sessions || [])[i] || 0; });
       const heatDays = days === -1 ? 90 : Math.max(1, days || 7);
       const dates = [...tr90.dates].slice(0, heatDays).reverse();
-      const max = Math.max(1, ...(tr90.sessions || []).slice(0, heatDays));
+      const max = Math.max(1, ...dates.map((dt) => byDate[dt] || 0));
       const lvl = (v) => (v <= 0 ? 0 : v / max <= 0.2 ? 1 : v / max <= 0.45 ? 2 : v / max <= 0.7 ? 3 : 4);
       const BG = ["rgba(56,189,248,.06)", "rgba(56,189,248,.28)", "rgba(56,189,248,.5)", "rgba(56,189,248,.75)", "#38bdf8"];
       const dow = (dt) => (new Date(dt + "T00:00:00").getDay() + 6) % 7;
@@ -540,13 +571,13 @@ th.sorted{color:var(--text)}
         grid += `<div style="display:flex;gap:3px;align-items:center;margin-top:3px"><div style="width:20px;flex:0 0 20px;text-align:right;font-size:9.5px;color:var(--faint)">${wd[r]}</div>`;
         for (let w = 0; w < weeks; w++) {
           const d = at(w, r);
-          grid += d ? `<div title="${d}：${nf(byDate[d] || 0)} sessions" style="flex:0 0 13px;width:13px;height:13px;border-radius:3px;background:${BG[lvl(byDate[d] || 0)]}"></div>` : `<div style="flex:0 0 13px;width:13px;height:13px"></div>`;
+          grid += d ? `<div title="${d}：${big(byDate[d] || 0)} tokens · ${nf(sessByDate[d] || 0)} sessions" style="flex:0 0 13px;width:13px;height:13px;border-radius:3px;background:${BG[lvl(byDate[d] || 0)]}"></div>` : `<div style="flex:0 0 13px;width:13px;height:13px"></div>`;
         }
         grid += `</div>`;
       }
       const active = dates.filter((dt) => (byDate[dt] || 0) > 0).length;
       const legend = BG.map((b) => `<span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:${b};vertical-align:-1px"></span>`).join(" ");
-      return panel(`活躍熱圖 · 近 ${heatDays} 天`, `${dates.length} 天 · 有活動 ${active} 天 · 最高 ${nf(max)} sessions/日`, `<div style="padding:12px 14px;overflow-x:auto"><div style="min-width:max-content"><div style="display:flex;gap:3px;margin-bottom:2px">${monthRow}</div>${grid}<div style="margin-top:10px;font-size:10.5px;color:var(--faint)">少 ${legend} 多 · ${esc(dates[0])} → ${esc(dates[dates.length - 1])}</div></div></div>`);
+      return panel(`活躍熱圖 · 近 ${heatDays} 天`, `${dates.length} 天 · 有活動 ${active} 天 · 最高 ${big(max)} tokens/日`, `<div style="padding:12px 14px;overflow-x:auto"><div style="min-width:max-content"><div style="display:flex;gap:3px;margin-bottom:2px">${monthRow}</div>${grid}<div style="margin-top:10px;font-size:10.5px;color:var(--faint)">少 ${legend} 多 · ${esc(dates[0])} → ${esc(dates[dates.length - 1])}</div></div></div>`);
     })();
 
     const toolMax = Math.max(1, ...tools.map((t) => t.count || 0));
@@ -569,6 +600,7 @@ th.sorted{color:var(--text)}
       <td class="r mono">${nf(m.messages)}</td>
       <td class="r mono muted">${big(m.input)}</td>
       <td class="r mono muted">${big(m.output)}</td>
+      <td class="r mono muted">${big(m.reasoning)}</td>
       <td class="r mono muted">${big(m.cacheRead)}</td>
       <td class="r mono">${usd(m.cost, 4)}<span class="minibar"><i style="width:${(m.cost / modelMax) * 100}%"></i></span></td>
       <td class="r mono muted">${share >= 0.05 ? pct(Math.min(100, share), 1) : share > 0 ? "&lt;0.1%" : "—"}</td>
@@ -576,22 +608,100 @@ th.sorted{color:var(--text)}
     </tr>`;
     }).join("");
     const mth = (label, key) => `<th class="r sortable${(state.sortKey || "cost") === key ? " sorted" : ""}" data-sort="${key}">${label}${(state.sortKey || "cost") === key ? ((state.sortDir || -1) < 0 ? " ▾" : " ▴") : ""}</th>`;
-    const modelTable = models.length ? `<table><thead><tr><th>模型</th>${mth("訊息", "messages")}${mth("Input", "input")}${mth("Output", "output")}${mth("Cache 讀", "cacheRead")}${mth("花費", "cost")}${mth("佔比", "share")}${mth("tok/s", "speed")}</tr></thead><tbody>${modelRows}</tbody></table>` : empty("無模型資料");
+    const modelTable = models.length ? `<table><thead><tr><th>模型</th>${mth("訊息", "messages")}${mth("Input", "input")}${mth("Output", "output")}${mth("Reasoning", "reasoning")}${mth("Cache 讀", "cacheRead")}${mth("花費", "cost")}${mth("佔比", "share")}${mth("tok/s", "speed")}</tr></thead><tbody>${modelRows}</tbody></table>` : empty("無模型資料");
 
     const tokSegs = [["Input", c.input, "#38bdf8"], ["Output", c.output, "#c084fc"], ["Reasoning", c.reasoning, "#fbbf24"], ["Cache 讀", c.cacheRead, "#4ade80"], ["Cache 寫", c.cacheWrite, "#f87171"]].filter(([, v]) => v > 0);
     const tokBar = `<div class="tokbar">${tokSegs.map(([k, v, col]) => `<i style="width:${totalAll > 0 ? (v / totalAll) * 100 : 0}%;background:${col}" title="${k} ${big(v)}"></i>`).join("")}</div>`;
     const tokBody = `<div style="padding:14px">${tokBar}<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px">
-      ${[["Input", c.input], ["Output", c.output], ["Reasoning", c.reasoning], ["Cache 讀", c.cacheRead], ["Cache 寫", c.cacheWrite], ["均/會話", c.avgTokensSession]].map(([k, v]) =>
+      ${[["Input", c.input], ["Output", c.output], ["Reasoning", c.reasoning], ["Cache 讀", c.cacheRead], ["Cache 寫", c.cacheWrite], ["均/會話", c.avgTokensSession], ["中位/會話", c.medianTokensSession], ["Tokens/日", ov.days > 0 ? Math.round(totalAll / ov.days) : null]].map(([k, v]) =>
         `<div><div style="color:var(--faint);font-size:10.5px;text-transform:uppercase;letter-spacing:.4px">${k}</div><div class="num" style="font-size:16px;margin-top:2px">${big(v)}</div></div>`).join("")}
     </div></div>`;
+
+    const quotaHtml = (() => {
+      const q = state.quota;
+      const accts = q && q.accounts;
+      if (!accts || !accts.length) return panel("OpenRouter 額度", "", empty("尚無額度資料"));
+      const rows = accts.map((a) => {
+        const pctU = a.limitUsd ? Math.min(100, ((a.usedUsd || 0) / a.limitUsd) * 100) : 0;
+        const bar = `<div class="rowmeter" style="min-width:120px"><span class="bar"><i style="width:${pctU}%;--bar:${pctU > 80 ? "#f87171" : "var(--oc)"}"></i></span></div>`;
+        return `<tr><td class="coin">${esc(a.label)}${a.isFreeTier ? ` <span class="badge">FREE</span>` : ""}</td><td class="r" style="width:30%">${bar}</td><td class="r mono">${a.limitUsd != null ? `${usd(a.usedUsd, 2)} / ${usd(a.limitUsd, 2)}` : "—"}</td><td class="r mono muted">剩 ${a.remainingUsd != null ? usd(a.remainingUsd, 2) : "—"}</td><td class="r mono muted">預算剩 ${a.budgetRemaining != null ? usd(a.budgetRemaining, 2) : "—"}</td><td class="r mono muted">${a.freeModelDaily ? `${nf(a.freeModelDaily.used)}/${nf(a.freeModelDaily.limit)} 次` : "—"}</td></tr>`;
+      }).join("");
+      return panel("OpenRouter 額度", q.cached ? "快取" : "", `<table><thead><tr><th>帳戶</th><th class="r">使用</th><th class="r">用量</th><th class="r">剩餘</th><th class="r">預算剩</th><th class="r">免費模型/日</th></tr></thead><tbody>${rows}</tbody></table>`);
+    })();
+
+    const reportHtml = (() => {
+      const rep = state.report && state.reportDays === days ? state.report : null;
+      if (!rep) return panel("報表明細 (Agents / 定價)", "", empty("報表產生中…（背景建置，稍後自動刷新）"));
+      const kindOf = (row, name) => {
+        if (row && row.kind) return row.kind;
+        if (!row || row.market == null || row.saved == null) return "unpriced";
+        const pa = row.pricedAs;
+        if (typeof pa !== "string") return pa === true ? "exact" : "unpriced";
+        if (pa.indexOf("proxy:") === 0) return "proxy";
+        return pa === name ? "exact" : "sibling";
+      };
+      const fmtDur2 = (ms) => { if (ms == null) return "—"; const v = Math.round(ms / 1000); const d = Math.floor(v / 86400), h = Math.floor(v % 86400 / 3600), m = Math.floor(v % 3600 / 60), s2 = v % 60; return d > 0 ? d + "d" + h + "h" : h > 0 ? h + "h" + String(m).padStart(2, "0") + "m" : m > 0 ? m + "m" + String(s2).padStart(2, "0") + "s" : s2 + "s"; };
+      const moneyOr = (n) => (n == null ? "—" : usd(n, 2));
+      const agents = rep.agents || [];
+      const agentRows = agents.slice(0, 15).map((a) => `<tr><td class="mono">${esc(a.agent)}</td><td class="r mono">${nf(a.sessions)}</td><td class="r mono muted">${big(a.tok_in)}</td><td class="r mono muted">${big(a.tok_out)}</td><td class="r mono muted">${big(a.cache_read)}</td><td class="r mono muted" title="工作中 ${fmtDur2(a.activeMs)}">${fmtDur2(a.wallMs)}</td><td class="r mono">${usd(a.cost, 2)}</td><td class="r mono muted">${moneyOr(a.market)}</td><td class="r mono muted">${moneyOr(a.saved)}</td></tr>`).join("");
+      const agentPanel = agents.length ? panel("代理排行", `${agents.length} 個`, `<table><thead><tr><th>Agent</th><th class="r">Sessions</th><th class="r">Input</th><th class="r">Output</th><th class="r">Cache 讀</th><th class="r">Wall</th><th class="r">花費</th><th class="r">市價</th><th class="r">省下</th></tr></thead><tbody>${agentRows}</tbody></table>`) : "";
+      const provs = rep.providers || [];
+      const provRows = provs.slice(0, 20).map((pp) => { const nm = `${pp.provider}/${pp.model}`; return `<tr><td class="mono" style="max-width:320px;overflow:hidden;text-overflow:ellipsis" title="${esc(nm)}">${esc(nm)}</td><td><span class="badge">${esc(kindOf(pp, nm))}</span></td><td class="r mono">${usd(pp.cost, 2)}</td><td class="r mono muted">${moneyOr(pp.market)}</td><td class="r mono muted">${moneyOr(pp.saved)}</td></tr>`; }).join("");
+      const provPanel = provs.length ? panel("定價依據", `${provs.length} 個模型`, `<table><thead><tr><th>模型</th><th>定價方式</th><th class="r">花費</th><th class="r">市價</th><th class="r">省下</th></tr></thead><tbody>${provRows}</tbody></table>`) : "";
+      const sess = rep.sessions || [];
+      const sessRows = sess.slice(0, 15).map((x) => `<tr><td class="mono muted" title="${esc(x.id || "")}">${esc(String(x.id || "").slice(0, 8))}</td><td style="max-width:260px;overflow:hidden;text-overflow:ellipsis" title="${esc(x.title || "")}">${esc(x.title || "—")}</td><td class="mono muted">${esc(x.agent)}</td><td class="r mono">${nf(x.messages)}</td><td class="r mono muted">${big(x.tok_in)}</td><td class="r mono muted">${big(x.tok_out)}</td><td class="r mono">${usd(x.cost, 2)}</td></tr>`).join("");
+      const sessPanel = sess.length ? panel("Session 明細", `前 ${Math.min(15, sess.length)}`, `<table><thead><tr><th>ID</th><th>標題</th><th>Agent</th><th class="r">訊息</th><th class="r">Input</th><th class="r">Output</th><th class="r">花費</th></tr></thead><tbody>${sessRows}</tbody></table>`) : "";
+      const fT2 = (n) => big(n);
+      const fC = (n) => (n == null || isNaN(n) ? "—" : "$" + Number(n).toFixed(4));
+      const fS = (n) => (n == null || isNaN(n) || !isFinite(n) ? "—" : Number(n).toFixed(1) + " tok/s");
+      const pad2 = (s2, w) => { s2 = String(s2); return s2.length >= w ? s2 : s2 + " ".repeat(w - s2.length); };
+      const rpad2 = (s2, w) => { s2 = String(s2); return s2.length >= w ? s2 : " ".repeat(w - s2.length) + s2; };
+      const formatReport = (jr) => {
+        let out = "OPENCODE USAGE STATEMENT\n";
+        out += "Period: " + (jr.label || "") + " | " + (jr.days === -1 ? "all" : jr.days + "d") + (jr.generatedAt ? " [cached " + new Date(jr.generatedAt).toLocaleTimeString("zh-TW", { hour12: false }) + "]" : "") + "\n---\n";
+        const s2 = jr.stats;
+        if (s2 && s2.ok) {
+          const o = s2.overview || {}, cc = s2.cost || {};
+          out += "SUMMARY\n";
+          out += "  Sessions ........... " + (o.sessions || 0) + "\n";
+          out += "  Messages ........... " + (o.messages || 0) + "\n";
+          out += "  Total Cost ......... $" + (cc.total || 0).toFixed(2) + "\n";
+          out += "  Tokens In/Out ...... " + fT2(cc.input) + " / " + fT2(cc.output) + "\n";
+          out += "  Tokens Reasoning ... " + fT2(cc.reasoning) + "\n";
+          out += "  Cache Read/Write ... " + fT2(cc.cacheRead) + " / " + fT2(cc.cacheWrite) + "\n";
+          out += "  Market value ....... " + (cc.marketTotal == null ? "—" : "$" + cc.marketTotal.toFixed(2)) + "\n";
+          out += "  Saved .............. " + (cc.savedTotal == null ? "—" : "$" + cc.savedTotal.toFixed(2)) + (cc.marketTotal > 0 && cc.savedPct != null ? " (" + cc.savedPct + "%)" : "") + "\n\n";
+        }
+        if (jr.providers && jr.providers.length) {
+          out += "PROVIDERS & MODELS\n";
+          jr.providers.forEach((pp) => { const name = pp.provider + "/" + pp.model; out += "  " + pad2(name, 45) + pad2(pp.sessions + " sessions", 14) + "  " + rpad2(fC(pp.cost), 10) + "   " + rpad2(fT2(pp.tok_in), 8) + " in / " + rpad2(fT2(pp.tok_out), 8) + " out  cache: " + rpad2(fT2(pp.cache_read), 8) + "  " + rpad2(fS(pp.speed), 11) + "  mkt:" + rpad2(fC(pp.market), 11) + " svd:" + rpad2(fC(pp.saved), 11) + "  [" + kindOf(pp, name) + "]\n"; });
+          out += "\n";
+        }
+        if (jr.agents && jr.agents.length) {
+          out += "AGENTS\n";
+          jr.agents.forEach((a) => { out += "  " + pad2(a.agent, 45) + pad2(a.sessions + " sessions", 14) + "  " + rpad2(fC(a.cost), 10) + "   " + rpad2(fT2(a.tok_in), 8) + " in / " + rpad2(fT2(a.tok_out), 8) + " out  cache: " + rpad2(fT2(a.cache_read), 8) + "  " + rpad2(fS(a.speed), 11) + " wall:" + rpad2(fmtDur2(a.wallMs), 9) + "act:" + rpad2(fmtDur2(a.activeMs), 9) + "  mkt:" + rpad2(fC(a.market), 11) + " svd:" + rpad2(fC(a.saved), 11) + "\n"; });
+          out += "\n";
+        }
+        if (jr.sessions && jr.sessions.length) {
+          out += "SESSIONS (top " + jr.sessions.length + " by tokens)\n";
+          jr.sessions.forEach((x) => { out += "  " + pad2(String(x.id).slice(0, 12), 13) + pad2((x.title || "").slice(0, 28), 29) + pad2(x.agent, 9) + pad2((x.provider + "/" + x.model).slice(0, 30), 31) + "wall:" + rpad2(fmtDur2(x.wallMs), 9) + "act:" + rpad2(fmtDur2(x.activeMs), 9) + rpad2(x.messages + "msgs", 8) + rpad2(fT2(x.tok_in), 8) + " in / " + rpad2(fT2(x.tok_out), 8) + " out  " + rpad2(fS(x.speed), 11) + " " + rpad2(fC(x.cost), 10) + " mkt:" + rpad2(fC(x.market), 11) + " svd:" + rpad2(fC(x.saved), 11) + "\n"; });
+          out += "\n";
+        }
+        return out || "No data for this period.";
+      };
+      const rawPanel = panel("RAW TEXT", "", `<details><summary style="cursor:pointer;color:var(--muted);font-size:12px">展開純文字報表</summary><pre style="margin:12px 0 0;white-space:pre-wrap;font-size:11.5px;line-height:1.55;color:var(--dim);max-height:420px;overflow:auto">${esc(formatReport(rep))}</pre></details>`);
+      return `<div class="grid two" style="margin-bottom:12px">${agentPanel}${provPanel}</div><div class="grid" style="margin-bottom:12px">${sessPanel}</div><div class="grid" style="margin-bottom:12px">${rawPanel}</div>`;
+    })();
 
     return `<div class="kpis">${kp}</div>
       <div class="grid" style="margin-bottom:12px">${panel("每日趨勢", tr && tr.labels ? `${tr.labels.length} 天 · 最新 ${esc(tr.labels[0] || "")}` : "", trChart)}</div>
       <div class="grid" style="margin-bottom:12px">${heatHtml}</div>
+      <div class="grid" style="margin-bottom:12px">${quotaHtml}</div>
       <div class="grid even" style="margin-bottom:12px">
         ${panel("工具使用排行", `${tools.length} 種`, toolTable)}
-        ${panel("Token 組成", c.priceAsOf ? `價格 ${new Date(c.priceAsOf).toLocaleDateString()}` : "", tokBody)}
+        ${panel("Token 組成", [c.priceAsOf ? `價格 ${new Date(c.priceAsOf).toLocaleDateString()}` : "", c.proxyShare != null ? `市價代理估算 ${pct(c.proxyShare, 1)}` : "", c.unpricedRows > 0 ? `${nf(c.unpricedRows)} 模型未計價` : ""].filter(Boolean).join(" · "), tokBody)}
       </div>
+      <div class="grid" style="margin-bottom:12px">${reportHtml}</div>
       <div class="grid">${panel("模型排行", `${models.length} 個 · 顯示前 ${Math.min(25, models.length)}`, modelTable)}</div>`;
   }
 
@@ -609,6 +719,24 @@ th.sorted{color:var(--text)}
     } finally { clearTimeout(t); }
   }
 
+  let reportInflight = false;
+  async function pollReport(pdays) {
+    // report 冷啟動需背景建置：ready=false 時退避重試（1s 起 ×1.5，上限 15s），ready 後快取並重繪
+    if (reportInflight) return;
+    if (state.report && state.reportDays === pdays) return;
+    reportInflight = true;
+    let delay = 1000;
+    try {
+      for (let i = 0; i < 10; i++) {
+        const j = await fetchJson("/api/report?days=" + pdays);
+        if (j && j.ready && j.report) { state.report = j.report; state.reportDays = pdays; break; }
+        await new Promise((r) => setTimeout(r, delay));
+        delay = Math.min(15000, delay * 1.5);
+      }
+    } catch { /* 下次切頁再試 */ } finally { reportInflight = false; }
+    if (state.tab === "oc") render();
+  }
+
   async function fetchTab(tab) {
     if (tab === "mining") {
       const j = await fetchJson("/api/mining");
@@ -624,6 +752,10 @@ th.sorted{color:var(--text)}
     if (!state.data90 || Date.now() - (state.data90At || 0) > 60000) {
       fetchJson("/api/ocstats?days=90").then((h) => { state.data90 = h; state.data90At = Date.now(); if (state.tab === "oc") render(); }).catch(() => {});
     }
+    if (!state.quota || Date.now() - (state.quotaAt || 0) > 60000) {
+      fetchJson("/api/openrouter-quota").then((q) => { state.quota = q; state.quotaAt = Date.now(); if (state.tab === "oc") render(); }).catch(() => {});
+    }
+    pollReport(state.ocDays);
     return j;
   }
 

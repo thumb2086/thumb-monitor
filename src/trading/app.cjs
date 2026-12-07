@@ -120,6 +120,15 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
   const hyper = data?.hyper || {};
   const sol = data?.solana || {};
   const stats = hyper.stats || {};
+  const eqPts = (stats.equityCurve || []).map((p) => p.cum).filter((v) => v != null);
+  const eqSpark = eqPts.length >= 2 ? (() => {
+    const mn = Math.min(...eqPts), mx = Math.max(...eqPts);
+    const rg = mx - mn || 1;
+    const stride = Math.max(1, Math.ceil(eqPts.length / 24));
+    let sp = "";
+    for (let i = 0; i < eqPts.length; i += stride) sp += "\u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588"[Math.min(7, Math.max(0, Math.floor(((eqPts[i] - mn) / rg) * 8)))];
+    return sp;
+  })() : "";
   const positions = hyper.positions || [];
   const acct = hyper.account || {};
   const fills = (hyper.fills || []).slice().sort((a, b) => (b.time || 0) - (a.time || 0));
@@ -224,7 +233,12 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
           h(Row, { label: "淨損益", value: usd(stats.net), valueFg: pnlColor(stats.net) }),
           h(Row, { label: "爆倉次數", value: String(stats.liquidations ?? 0), valueFg: (stats.liquidations || 0) > 0 ? C.red : C.text }),
           h(Row, { label: "成交量", value: `$${(stats.volume || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` }),
-          h(Row, { label: "最大回撤", value: `-$${(stats.maxDrawdown || 0).toFixed(2)}`, valueFg: (stats.maxDrawdown || 0) > 0 ? C.red : C.text })
+          h(Row, { label: "最大回撤", value: `-$${(stats.maxDrawdown || 0).toFixed(2)}`, valueFg: (stats.maxDrawdown || 0) > 0 ? C.red : C.text }),
+          h("text", { wrapMode: "none", truncate: true, fg: C.text },
+            "淨損益曲線 ",
+            eqPts.length >= 2
+              ? h("span", { fg: pnlColor(stats.net) }, eqSpark)
+              : h("span", { fg: C.dim }, `累積中 (${eqPts.length} 筆)`))
         )
       ),
       h(
