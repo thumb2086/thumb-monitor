@@ -108,11 +108,12 @@ function Panel({ title, flex = 0, children, style }) {
 
 /** 一行 key/value 文字。 */
 function Row({ label, value, valueFg, labelFg = C.dim }) {
+  // 定寬標籤欄：值緊接在標籤後，寬終端時不再被 space-between 推到最右緣（版面更緊湊易讀）。
   return h(
-    "box",
-    { style: { flexDirection: "row", justifyContent: "space-between" } },
-    h("text", { fg: labelFg, wrapMode: "none", truncate: true }, label),
-    h("text", { fg: valueFg || C.text, wrapMode: "none", truncate: true }, value)
+    "text",
+    { fg: labelFg, wrapMode: "none", truncate: true },
+    padEndDisp(truncDisp(label, 20), 20),
+    h("span", { fg: valueFg || C.text }, value)
   );
 }
 
@@ -184,10 +185,10 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
     // 帳戶總覽（單欄 label:值：左右兩欄無間隔時左欄的值會與右欄標籤黏在一起，改單欄避免碰撞）
     h(
       Panel,
-      { title: "帳戶總覽", flex: 1 },
+      { title: "帳戶總覽" },
       h(
         "box",
-        { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
+        { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
         h(Row, { label: "Hyperliquid 淨值", value: usd(acct.value) }),
             ...(acct.totalEquity != null ? [h(Row, { label: "總權益(含Earn)", value: usd(acct.totalEquity) })] : []),
         h(Row, { label: "已用保證金", value: usd(acct.marginUsed) }),
@@ -201,12 +202,12 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
     // 持倉
     h(
       Panel,
-      { title: `持倉 (${positions.length})`, flex: 1 },
+      { title: `持倉 (${positions.length})` },
       positions.length === 0
         ? h("text", { fg: C.dim }, " 無持倉")
         : h(
             "box",
-            { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
+            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
             ...positions.map((p) => {
               // 單列定寬：左段定寬、數字段右對齊；太窄時省略清算段。整列單一 text，欄位不會漂移。
               const showLiq = innerW >= 84;
@@ -230,13 +231,13 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
     // 戰績 + 各標的 並排
     h(
       "box",
-      { style: { flexDirection: "row", flexGrow: 1 } },
+      { style: { flexDirection: "row" } },
       h(
         Panel,
-        { title: "Hyperliquid 戰績", flex: 1 },
+        { title: "Hyperliquid 戰績" },
         h(
           "box",
-          { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
+          { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
           h(Row, { label: "成交筆數", value: String(stats.trades ?? "—") }),
           h(Row, { label: "勝 / 負", value: `${stats.wins ?? 0} / ${stats.losses ?? 0}` }),
           h(Row, { label: "勝率", value: pct(stats.winRate), valueFg: (stats.winRate || 0) >= 50 ? C.green : C.yellow }),
@@ -257,12 +258,12 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
       ),
       h(
         Panel,
-        { title: "各標的分帳", flex: 1 },
+        { title: "各標的分帳" },
         (stats.byCoin || []).length === 0
           ? h("text", { fg: C.dim }, " 無資料")
           : h(
               "box",
-              { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
+              { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
               ...(stats.byCoin || []).map((c) => {
                 // 單列定寬（半寬面板）：幣種／筆數費用定寬、損益右對齊。
                 const coinW = Math.max(6, Math.min(14, halfW - 34));
@@ -283,12 +284,12 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
     // 最近成交
     h(
       Panel,
-      { title: `最近成交 (${(hyper.fills || []).length})`, flex: 1 },
+      { title: `最近成交 (${(hyper.fills || []).length})` },
       fills.length === 0
         ? h("text", { fg: C.dim }, " 無成交")
         : h(
             "box",
-            { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
+            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
             ...fills.map((f) => {
               const cp = parseFloat(f.closedPnl || "0");
               const [hh, mm] = clock(f.time).split(":");
@@ -315,12 +316,12 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
     // Solana 現貨
     h(
       Panel,
-      { title: "Solana 現貨", flex: 1 },
+      { title: "Solana 現貨" },
       (sol.tokens || []).length === 0
         ? h("text", { fg: C.dim }, ` 僅 SOL ${(sol.sol || 0).toFixed(4)} (${usd(sol.totalUsd)})`)
         : h(
             "box",
-            { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
+            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
             ...(sol.tokens || []).map((t) => {
               // 單列定寬：代幣定寬、數量與估值右對齊。
               const mintW = Math.max(6, Math.min(12, innerW - 30));

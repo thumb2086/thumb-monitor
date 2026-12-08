@@ -98,11 +98,12 @@ function Panel({ title, flex = 0, children, style }) {
 }
 
 function Row({ label, value, valueFg, labelFg = C.dim }) {
+  // 定寬標籤欄：值緊接在標籤後，寬終端時不再被 space-between 推到最右緣（版面更緊湊易讀）。
   return h(
-    "box",
-    { style: { flexDirection: "row", justifyContent: "space-between" } },
-    h("text", { fg: labelFg, wrapMode: "none", truncate: true }, label),
-    h("text", { fg: valueFg || C.text, wrapMode: "none", truncate: true }, value)
+    "text",
+    { fg: labelFg, wrapMode: "none", truncate: true },
+    padEndDisp(truncDisp(label, 16), 16),
+    h("span", { fg: valueFg || C.text }, value)
   );
 }
 
@@ -204,10 +205,10 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
     // 算力總覽（單欄 label:值，避免左右兩欄無間隔擠壓）
     h(
       Panel,
-      { title: "算力總覽", flex: 1 },
+      { title: "算力總覽" },
       h(
         "box",
-        { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
+        { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
         h(Row, { label: "算力 (1m)", value: miner.hashrate1m ? `${num(miner.hashrate1m / 1e12, 2)} TH/s` : "—", valueFg: C.green }),
         h(Row, { label: "算力 (15m)", value: miner.hashrate15m ? `${num(miner.hashrate15m / 1e12, 2)} TH/s` : "—" }),
         h(Row, { label: "算力 (1h)", value: miner.hashrate1h ? `${num(miner.hashrate1h / 1e12, 2)} TH/s` : "—" }),
@@ -232,12 +233,12 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
     // GPU 表
     h(
       Panel,
-      { title: `GPU (${gpuRows.length})`, flex: 1 },
+      { title: `GPU (${gpuRows.length})` },
       gpuRows.length === 0
         ? h("text", { fg: C.dim }, " 無 GPU 資料（nvidia-smi 無回應？）")
         : h(
             "box",
-            { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
+            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
             ...gpuRows.map((g) => {
               // 單行固定寬度：名稱定寬、數字右對齊，同列同色段用 span，整列不用 flex 分欄。
               // 寬度防護：名稱欄依可用寬度動態縮；太窄時省略 core/mem 段、更窄再省略風扇段；
@@ -267,51 +268,29 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
           )
     ),
 
-    // 池 + 網路 並排
+    // Pearl 網路（DOGE 主幣的餘額/獎勵已併入下方資產表的主幣列，不再像 1.3.1 以前獨立一塊 unMineable 面板重複顯示）
     h(
-      "box",
-      { style: { flexDirection: "row", flexGrow: 1 } },
+      Panel,
+      { title: "Pearl 網路" },
       h(
-        Panel,
-        { title: `unMineable (${data?.coin || "DOGE"})`, flex: 1 },
-        h(
-          "box",
-          { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
-          h(Row, {
-            label: "餘額",
-            value: `${num(pool.balance, 4)}`,
-            valueFg: C.green,
-          }),
-          h(Row, { label: "24h 獎勵", value: num(pool.rewarded24h, 4) }),
-          h(Row, { label: "7d 獎勵", value: num(pool.rewarded7d, 4) }),
-          pool.workersTotal != null
-            ? h(Row, { label: "Workers", value: `${pool.workersOnline}/${pool.workersTotal}` })
-            : null
-        )
-      ),
-      h(
-        Panel,
-        { title: "Pearl 網路", flex: 1 },
-        h(
-          "box",
-          { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
-          h(Row, { label: "區塊高度", value: pearl.blockHeight != null ? num(pearl.blockHeight) : "—", valueFg: C.cyan }),
-          h(Row, { label: "網路難度", value: pearl.difficulty != null ? Number(pearl.difficulty).toExponential(3) : "—" }),
-          h(Row, { label: "同步", value: pearl.inSync == null ? "—" : pearl.inSync ? "是" : "否", valueFg: pearl.inSync ? C.green : C.red })
-        )
+        "box",
+        { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+        h(Row, { label: "區塊高度", value: pearl.blockHeight != null ? num(pearl.blockHeight) : "—", valueFg: C.cyan }),
+        h(Row, { label: "網路難度", value: pearl.difficulty != null ? Number(pearl.difficulty).toExponential(3) : "—" }),
+        h(Row, { label: "同步", value: pearl.inSync == null ? "—" : pearl.inSync ? "是" : "否", valueFg: pearl.inSync ? C.green : C.red })
       )
     ),
 
     // 資產
     h(
       Panel,
-      { title: "資產", flex: 1 },
+      { title: "資產" },
       assets.length === 0
         ? h("text", { fg: C.dim }, data?.hasCreds ? " 無資產資料" : " 需 unMineable 憑證（minmon init）")
         : h(
             "box",
-            { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
-            ...assets.map((a) => {
+            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+            ...assets.flatMap((a) => {
               const minAmt = parseFloat(a.threshold ?? a.min_withdrawal_threshold ?? "0");
               const amt = parseFloat(a.amount || "0");
               const net = a.network ? ` · ${a.network}` : "";
@@ -324,13 +303,26 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
               const coinSeg = padEndDisp(a.main ? `${a.coin} 主幣` : a.coin, 16);
               const ratioSeg = padEndDisp(`比例 ${a.reward_ratio != null ? (parseFloat(a.reward_ratio) * 100).toFixed(0) + "%" : "—"}`, 11);
               const thrSeg = padEndDisp(truncDisp(`門檻 ${minAmt > 0 ? minAmt : "—"}${net}${auto}`, thrW), thrW);
-              return h(
-                "text",
-                { key: a.coin, fg: C.text, wrapMode: "none", truncate: true },
-                `${coinSeg} `,
-                h("span", { fg: C.dim }, `${ratioSeg} ${thrSeg} `),
-                h("span", { fg: C.green }, balSeg)
-              );
+              const rows = [
+                h(
+                  "text",
+                  { key: a.coin, fg: C.text, wrapMode: "none", truncate: true },
+                  `${coinSeg} `,
+                  h("span", { fg: C.dim }, `${ratioSeg} ${thrSeg} `),
+                  h("span", { fg: C.green }, balSeg)
+                ),
+              ];
+              // 主幣（DOGE）獎勵/Workers 直接併在資產表主幣列下方，和其他幣同一張表，不再獨立一塊面板
+              if (a.main) {
+                rows.push(
+                  h(
+                    "text",
+                    { key: `${a.coin}-sub`, fg: C.dim, wrapMode: "none", truncate: true },
+                    `  24h ${num(pool.rewarded24h, 4)} · 7d ${num(pool.rewarded7d, 4)} · 已付 ${num(pool.paid, 4)}${pool.workersTotal != null ? ` · Workers ${pool.workersOnline}/${pool.workersTotal}` : ""}`
+                  )
+                );
+              }
+              return rows;
             })
           )
     ),
@@ -338,12 +330,12 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
     // 獎勵事件（最近 12 筆；正式環境 reward 事件不帶金額，只列時間與類型）
     h(
       Panel,
-      { title: `獎勵事件 (${evCount} 筆)`, flex: 1 },
+      { title: `獎勵事件 (${evCount} 筆)` },
       evList0.length === 0
         ? h("text", { fg: C.dim }, data?.hasCreds ? " 尚無事件" : " 需 unMineable 憑證（minmon init）")
         : h(
             "box",
-            { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
+            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
             ...evList0.slice(0, 12).map((e, i) => {
               const d = e.data || {};
               const amt = e.amount != null ? e.amount : d.amount;
