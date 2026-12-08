@@ -144,6 +144,32 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
     return sp;
   })() : "";
   const diffRange = diffPts.length >= 2 ? ` ${num(Math.min(...diffPts) / 1e6, 1)}–${num(Math.max(...diffPts) / 1e6, 1)} M` : "";
+  // 多列面積圖：依可用寬度燒成 cols×rowsH 的區塊圖（彙整取樣、底部填充），
+  // 比單行 sparkline 大得多又好讀；每列總寬不超過 innerW，wrapMode none 保底。
+  const areaRows = (pts, colsW, rowsH) => {
+    if (!pts || pts.length < 2 || colsW < 8 || rowsH < 2) return [];
+    const sampled = [];
+    for (let i = 0; i < colsW; i++) sampled.push(pts[Math.round((i * (pts.length - 1)) / (colsW - 1))]);
+    const mnV = Math.min(...sampled), mxV = Math.max(...sampled);
+    const rgV = mxV - mnV;
+    const base = rgV > 0 ? mnV - rgV * 0.08 : mnV;
+    const span = rgV > 0 ? rgV * 1.16 : 1;
+    const eighth = sampled.map((v) => Math.max(0, Math.min(rowsH * 8, Math.round(((v - base) / span) * rowsH * 8))));
+    const out = [];
+    for (let r = rowsH - 1; r >= 0; r--) {
+      let rowStr = "";
+      for (const e of eighth) {
+        const rem = e - r * 8;
+        rowStr += rem >= 8 ? "\u2588" : rem > 0 ? BARS[rem - 1] : " ";
+      }
+      out.push(rowStr);
+    }
+    return out;
+  };
+  const chartCols = Math.max(12, Math.min(64, innerW - 14));
+  const hashArea = areaRows(histPts, chartCols, 6);
+  const diffArea = areaRows(diffPts, chartCols, 4);
+
 
   // 捲動 ref 由 Root 傳入（UnifiedFrame 統一處理 PgDn/j/k 捲動鍵）；單獨渲染時用本地 ref
   const localSb = React.useRef(null);
@@ -189,17 +215,17 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
         h(Row, { label: "難度", value: miner.difficulty != null ? num(miner.difficulty) : "—" }),
         h(Row, { label: "延遲", value: miner.latency != null ? `${num(miner.latency)} ms` : "—", valueFg: C.cyan }),
         h("text", { wrapMode: "none", truncate: true, fg: C.text },
-          "算力曲線 ",
-          histPts.length >= 2
-            ? h("span", { fg: C.green }, sparkStr)
-            : h("span", { fg: C.dim }, `累積中 (${histPts.length} 筆)`),
+          "算力曲線",
           h("span", { fg: C.dim }, sparkRange)),
+        ...(hashArea.length
+          ? hashArea.map((r, i) => h("text", { key: `ha${i}`, wrapMode: "none", truncate: true }, h("span", { fg: C.green }, r)))
+          : [h("text", { wrapMode: "none", truncate: true }, h("span", { fg: C.dim }, ` 累積中 (${histPts.length} 筆)`))]),
         h("text", { wrapMode: "none", truncate: true, fg: C.text },
-          "難度曲線 ",
-          diffPts.length >= 2
-            ? h("span", { fg: "#c084fc" }, diffSpark)
-            : h("span", { fg: C.dim }, `累積中 (${diffPts.length} 筆)`),
-          h("span", { fg: C.dim }, diffRange))
+          "難度曲線",
+          h("span", { fg: C.dim }, diffRange)),
+        ...(diffArea.length
+          ? diffArea.map((r, i) => h("text", { key: `da${i}`, wrapMode: "none", truncate: true }, h("span", { fg: "#c084fc" }, r)))
+          : [h("text", { wrapMode: "none", truncate: true }, h("span", { fg: C.dim }, ` 累積中 (${diffPts.length} 筆)`))])
       )
     ),
 
@@ -345,7 +371,7 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
     h(
       "box",
       { style: { flexDirection: "row", justifyContent: "space-between", paddingLeft: 1, paddingRight: 1 } },
-      h("text", { fg: C.dim }, "q 離開 · r 立即重抓 · ←/→ 或 Tab 切分頁 · PgDn/jk 捲動"),
+      h("text", { fg: C.dim }, "q 離開 · r 立即重抓 · ←/→ 或 Tab 切分頁 · PgDn/jk 捲動 · Ctrl+C 複製選取"),
       h("text", { fg: C.dim }, "唯讀監控")
     )
   );

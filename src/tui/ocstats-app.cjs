@@ -255,7 +255,7 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
               const spark = (arr) => { const m2 = Math.max(1, ...arr); return arr.map((v) => BARS[Math.min(7, Math.floor((v / m2) * 8))]).join(""); };
               // 寬度夠時加每日 Cache 讀段（移植自舊 Web 趨勢圖的 cache 面板）
               const showCache = innerW >= 92;
-              const barW = Math.max(4, Math.min(20, innerW - (showCache ? 44 : 27)));
+              const barW = Math.max(4, Math.min(36, innerW - (showCache ? 44 : 27)));
               return [
                 h("text", { key: "sp1", wrapMode: "none", truncate: true }, "sessions ", h("span", { fg: C.cyan }, spark(s))),
                 h("text", { key: "sp2", wrapMode: "none", truncate: true }, "cost     ", h("span", { fg: C.yellow }, spark(c))),
@@ -442,7 +442,7 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
     h(
       "box",
       { style: { flexDirection: "row", justifyContent: "space-between", paddingLeft: 1, paddingRight: 1 } },
-      h("text", { fg: C.dim }, "q 離開 · r 立即重抓 · ←/→ 或 Tab 切分頁 · [d] OC 換週期 · PgDn/jk 捲動"),
+      h("text", { fg: C.dim }, "q 離開 · r 立即重抓 · ←/→ 或 Tab 切分頁 · [d] OC 換週期 · PgDn/jk 捲動 · Ctrl+C 複製選取"),
       h("text", { fg: C.dim }, "唯讀 · 資料源 opencode.db")
     )
   );

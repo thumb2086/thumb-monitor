@@ -7,7 +7,7 @@
  *   - Mining / Trading：直連資料層（fetchMining / fetchAll）。
  *   - OC Stats：spawn 內嵌 oc-stats 服務，HTTP 取 /api/stats。
  *
- * 鍵盤：←/→ 或 Tab 切分頁、q 離開、r 立即重抓。
+ * 鍵盤：←/→ 或 Tab 切分頁、q 離開、r 立即重抓、Ctrl+C 複製滑鼠選取（無選取時離開）。
  * 需 Bun 的 FFI（Node 24 無 --experimental-ffi）；由 src/index.js 以 bun 重啟後叫起。
  */
 
@@ -91,7 +91,7 @@ function silenceConsoleToLog() {
 
 const TABS = ["Mining", "Trading", "OC Stats"];
 
-function TabBar({ active }) {
+function TabBar({ active, copied }) {
   return h(
     "box",
     { style: { flexDirection: "row", backgroundColor: C.panel, paddingLeft: 1, paddingRight: 1 } },
@@ -111,11 +111,13 @@ function TabBar({ active }) {
     ),
     // 版本號常駐右側，任何分頁都看得到現在跑的是哪一版
     h("box", { style: { flexGrow: 1 } }),
-    h("text", { fg: C.dim, wrapMode: "none", truncate: true }, `v${VERSION}`)
+    copied
+      ? h("text", { fg: C.green, wrapMode: "none", truncate: true }, "已複製到剪貼簿")
+      : h("text", { fg: C.dim, wrapMode: "none", truncate: true }, `v${VERSION}`)
   );
 }
 
-function Root({ opts, registerRefresh, tab, setTab, ocDays, ocSort, renderer, sbRefs }) {
+function Root({ opts, registerRefresh, tab, setTab, ocDays, ocSort, renderer, sbRefs, copied }) {
   const [data, setData] = useState({ mining: null, trading: null, oc: null, heat: null, quota: null, report: null });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -179,7 +181,7 @@ function Root({ opts, registerRefresh, tab, setTab, ocDays, ocSort, renderer, sb
   return h(
     "box",
     { style: { flexGrow: 1, flexDirection: "column", backgroundColor: C.bg } },
-    h(TabBar, { active: tab }),
+    h(TabBar, { active: tab, copied }),
     panel
   );
 }
@@ -237,13 +239,46 @@ export function UnifiedFrame({ renderer, opts = {}, registerRefresh, getRefresh 
   const [tab, setTab] = useState(0);
   const [ocDays, setOcDays] = useState(opts.ocDays || 7);
   const [ocSort, setOcSort] = useState("cost");
+  const [copied, setCopied] = useState(false);
   const tabRef = useRef(tab);
   tabRef.current = tab;
   // 每頁一個 scrollbox ref（PgDn/j/k 捲動整頁；ref 由各 app 掛到外層 scrollbox）
   const sbRefs = [useRef(null), useRef(null), useRef(null)];
   useKeyboard((key) => {
     const n = (key.name || "").toLowerCase();
-    if (n === "q" || (key.ctrl && n === "c")) {
+    // 複製選取：有選取範圍時 Ctrl+C（或 Ctrl+Shift+C）先複製再清除；無選取才離開。
+    // 終端選字由 OpenTUI 原生滑鼠選取處理（useMouse:true），這裡只負責把選取文字送進剪貼簿。
+    if ((key.ctrl && n === "c") || (key.ctrl && key.shift && n === "c")) {
+      let copiedOk = false;
+      try {
+        if (renderer?.hasSelection) {
+          const sel = renderer.getSelection();
+          const txt = sel?.getSelectedText ? sel.getSelectedText() : sel?.text || "";
+          if (txt) {
+            try { renderer.copyToClipboardOSC52?.(txt); } catch (_) {}
+            // Windows 宿主剪貼簿備援：文字經 stdin 餵入，避免引號轉義問題
+            try {
+              const ps = spawn("powershell.exe", ["-NoProfile", "-Command", "$input | Set-Clipboard"], { stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
+              ps.on("error", () => {});
+              if (ps.stdin) { ps.stdin.on("error", () => {}); ps.stdin.end(txt); }
+            } catch (_) {}
+            try { renderer.clearSelection(); } catch (_) {}
+            copiedOk = true;
+          }
+        }
+      } catch (_) {}
+      if (copiedOk) {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1800);
+        return;
+      }
+      // 無選取：Ctrl+C 維持離開行為
+      try { stopServer(); } catch (_) {}
+      try { stopWeb(); } catch (_) {}
+      try { renderer.destroy(); } catch (_) {}
+      return;
+    }
+    if (n === "q") {
       stopServer();
       stopWeb();
       renderer.destroy();
@@ -273,5 +308,5 @@ export function UnifiedFrame({ renderer, opts = {}, registerRefresh, getRefresh 
       sbRefs[tabRef.current]?.current?.scrollTo(1e9);
     }
   });
-  return h(Root, { opts, registerRefresh, tab, setTab, ocDays, ocSort, renderer, sbRefs });
+  return h(Root, { opts, registerRefresh, tab, setTab, ocDays, ocSort, renderer, sbRefs, copied });
 }

@@ -121,14 +121,26 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
   const sol = data?.solana || {};
   const stats = hyper.stats || {};
   const eqPts = (stats.equityCurve || []).map((p) => p.cum).filter((v) => v != null);
-  const eqSpark = eqPts.length >= 2 ? (() => {
-    const mn = Math.min(...eqPts), mx = Math.max(...eqPts);
-    const rg = mx - mn || 1;
-    const stride = Math.max(1, Math.ceil(eqPts.length / 24));
-    let sp = "";
-    for (let i = 0; i < eqPts.length; i += stride) sp += "\u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588"[Math.min(7, Math.max(0, Math.floor(((eqPts[i] - mn) / rg) * 8)))];
-    return sp;
-  })() : "";
+  // 淨損益多列折線圖（含零線）：依半寬面板可用寬度燒成 cols×6 格點陣，峰谷與零線一眼可見
+  const eqRows = eqPts.length >= 2 ? (() => {
+    const rowsH = 6;
+    const colsW = Math.max(12, Math.min(52, Math.max(24, Math.floor((Number(width) || 100) / 2) - 6) - 14));
+    const sampled = [];
+    for (let i = 0; i < colsW; i++) sampled.push(eqPts[Math.round((i * (eqPts.length - 1)) / (colsW - 1))]);
+    const mn = Math.min(0, ...sampled), mx = Math.max(0, ...sampled);
+    const rg0 = mx - mn || 1;
+    const rg = rg0 * 1.16;
+    const base = mn - (rg - rg0) / 2;
+    const zeroRow = Math.max(0, Math.min(rowsH - 1, Math.round((1 - (0 - base) / rg) * (rowsH - 1))));
+    const grid = Array.from({ length: rowsH }, () => Array(colsW).fill(" "));
+    for (let c = 0; c < colsW; c++) grid[zeroRow][c] = "\u2500";
+    sampled.forEach((v, c) => {
+      const y01 = (v - base) / rg;
+      const r = Math.max(0, Math.min(rowsH - 1, Math.round((1 - y01) * (rowsH - 1))));
+      grid[r][c] = "\u2588";
+    });
+    return grid.map((g) => g.join(""));
+  })() : [];
   const positions = hyper.positions || [];
   const acct = hyper.account || {};
   const fills = (hyper.fills || []).slice().sort((a, b) => (b.time || 0) - (a.time || 0));
@@ -236,10 +248,11 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
           h(Row, { label: "成交量", value: `$${(stats.volume || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` }),
           h(Row, { label: "最大回撤", value: `-$${(stats.maxDrawdown || 0).toFixed(2)}`, valueFg: (stats.maxDrawdown || 0) > 0 ? C.red : C.text }),
           h("text", { wrapMode: "none", truncate: true, fg: C.text },
-            "淨損益曲線 ",
-            eqPts.length >= 2
-              ? h("span", { fg: pnlColor(stats.net) }, eqSpark)
-              : h("span", { fg: C.dim }, `累積中 (${eqPts.length} 筆)`))
+            "淨損益曲線",
+            h("span", { fg: pnlColor(stats.net) }, ` 現在 ${money(stats.net, 2)}`)),
+          ...(eqRows.length
+            ? eqRows.map((r, i) => h("text", { key: `eq${i}`, wrapMode: "none", truncate: true }, h("span", { fg: pnlColor(stats.net) }, r)))
+            : [h("text", { wrapMode: "none", truncate: true }, h("span", { fg: C.dim }, ` 累積中 (${eqPts.length} 筆)`))])
         )
       ),
       h(
@@ -329,7 +342,7 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
     h(
       "box",
       { style: { flexDirection: "row", justifyContent: "space-between", paddingLeft: 1, paddingRight: 1 } },
-      h("text", { fg: C.dim }, "q 離開 · r 立即重抓 · PgDn/jk 捲動"),
+      h("text", { fg: C.dim }, "q 離開 · r 立即重抓 · PgDn/jk 捲動 · Ctrl+C 複製選取"),
       h("text", { fg: C.dim }, "唯讀 · 不持私鑰 · 不下單")
     )
   );
