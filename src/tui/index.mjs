@@ -190,8 +190,17 @@ export async function runUnified(opts = {}) {
   // useMouse 必須開啟：scrollbox 的滾輪捲動只在滑鼠開啟時才送得到（onMouseScroll）。
   // 複製文字改用 Shift+拖曳選取（多數終端會繞過滑鼠捕獲做原生選字）或 OpenTUI 選取區再 Ctrl+C。
   const renderer = await createCliRenderer({ exitOnCtrlC: true, backgroundColor: C.bg, useMouse: true });
-  // 同時啟動 Web 面板（預設 4868；--web=false 可關）
-  if (opts.web !== false) startWeb(opts.webPort || 4868);
+  // 同時啟動 Web 面板（預設 4868；--web=false 可關）。
+  // OC 子服務全程只會有一個：有 Web 時由 Web server spawn、TUI client 連同一個 port；無 Web 時 client 自己 spawn。
+  const webPort = Number(opts.webPort) || 4868;
+  if (opts.web !== false) {
+    process.env.THUMB_MONITOR_OC_PORT = String(webPort + 1);
+    process.env.THUMB_MONITOR_OC_EXTERNAL = "1";
+    startWeb(webPort);
+  } else {
+    delete process.env.THUMB_MONITOR_OC_EXTERNAL;
+    process.env.THUMB_MONITOR_OC_PORT = String(4900 + Math.floor(Math.random() * 90));
+  }
   // 預熱其他分頁的資料源（不等待結果）：先建立上游連線、拉起 OC 子服務，
   // 切到 Trading／OC 分頁時就不用等冷連線與子服務啟動。
   fetchAll({ hl: opts.hl, sol: opts.sol }).catch(() => {});

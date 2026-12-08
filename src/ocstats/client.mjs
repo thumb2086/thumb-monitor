@@ -17,31 +17,43 @@ function pickPort() {
 }
 
 /** 啟動 oc-stats 子行程（只一次），等它開始回應。 */
+async function waitDbInfo(p, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${p}/api/db-info`);
+      if (r.ok) return true;
+    } catch { /* 還沒起來 */ }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return false;
+}
+
+/**
+ * 確保共用的 oc-stats 子服務在跑（只一次）。
+ * THUMB_MONITOR_OC_PORT 有設時用那個 port；THUMB_MONITOR_OC_EXTERNAL=1 表示子服務由 Web server 持有，
+ * 這裡只連線等待、不 spawn 第二個（舊寫法 TUI 與 Web 各 spawn 一個、兩顆程序同時全量掃同一顆 DB）。
+ */
 export async function ensureServer() {
   if (child && port) return port;
-  port = pickPort();
-  child = spawn(process.execPath, [SERVER], {
+  const envPort = parseInt(process.env.THUMB_MONITOR_OC_PORT || "", 10);
+  if (envPort > 0 && process.env.THUMB_MONITOR_OC_EXTERNAL === "1") {
+    port = envPort;
+    if (await waitDbInfo(port)) return port;
+    throw new Error("oc-stats 服務未就緒（共用連接埠 " + port + "）");
+  }
+  port = envPort > 0 ? envPort : pickPort();
+  const proc = spawn(process.execPath, [SERVER], {
     env: { ...process.env, OC_PORT: String(port) },
     stdio: "ignore",
     windowsHide: true,
   });
-  child.on("error", () => {});
-  child.on("exit", () => {
-    child = null;
-    port = null;
+  child = proc;
+  proc.on("error", () => {});
+  proc.on("exit", () => {
+    if (child === proc) { child = null; port = null; }
   });
-
-  // 等 /api/db-info 回應（最輕量、不觸發掃描）
-  const deadline = Date.now() + 8000;
-  while (Date.now() < deadline) {
-    try {
-      const r = await fetch(`http://127.0.0.1:${port}/api/db-info`);
-      if (r.ok) return port;
-    } catch {
-      /* 還沒起來 */
-    }
-    await new Promise((r) => setTimeout(r, 250));
-  }
+  if (await waitDbInfo(port, 8000)) return port;
   throw new Error("oc-stats 服務啟動逾時");
 }
 

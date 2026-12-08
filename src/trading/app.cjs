@@ -177,6 +177,7 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
         "box",
         { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
         h(Row, { label: "Hyperliquid 淨值", value: usd(acct.value) }),
+            ...(acct.totalEquity != null ? [h(Row, { label: "總權益(含Earn)", value: usd(acct.totalEquity) })] : []),
         h(Row, { label: "已用保證金", value: usd(acct.marginUsed) }),
         h(Row, { label: "未實現損益", value: `${money(unreal, 3)} (${pnlColor(unreal) === C.green ? "+" : ""}${usd(unreal)})`, valueFg: pnlColor(unreal) }),
         h(Row, { label: "Solana 現貨", value: usd(sol.totalUsd) }),

@@ -406,9 +406,9 @@ th.sorted{color:var(--text)}
     const uPnl = pos.reduce((a, p) => a + (p.uPnl || 0), 0);
 
     const kp = [
-      kpi("帳戶淨值", usd(acc.value, 2), acc.marginUsed != null ? `已用 ${usd(acc.marginUsed, 2)}` : ""),
+      kpi("帳戶淨值", usd(acc.value, 2), acc.totalEquity != null ? `總權益 ${usd(acc.totalEquity, 2)}（含 Earn）· 已用 ${usd(acc.marginUsed, 2)}` : (acc.marginUsed != null ? `已用 ${usd(acc.marginUsed, 2)}` : "")),
       kpi("未實現", sgn(uPnl), `${pos.length} 持倉`, cls(uPnl)),
-      kpi("淨損益 (累計)", sgn(st.net), st.trades != null ? `${nf(st.trades)} 筆成交` : "", cls(st.net)),
+      kpi("淨損益 (累計)", sgn(st.net), st.pnlExBuilder != null ? `不含Builder ${sgn(st.pnlExBuilder, 2)} · ${nf(st.trades)} 筆成交` : (st.trades != null ? `${nf(st.trades)} 筆成交` : ""), cls(st.net)),
       kpi("勝率", st.winRate != null ? pct(st.winRate) : (st.wins != null && st.losses != null ? pct(st.wins / Math.max(1, st.wins + st.losses) * 100) : "—"), `${nf(st.wins)} 勝 / ${nf(st.losses)} 負`),
       kpi("爆倉", nf(st.liquidations), st.fees != null ? `手續費 ${usd(st.fees, 2)}` : "", st.liquidations > 0 ? "neg" : ""),
       kpi("成交量", usd(st.volume, 2), st.maxDrawdown != null ? `最大回撤 -${usd(st.maxDrawdown, 2)}` : ""),
@@ -455,19 +455,25 @@ th.sorted{color:var(--text)}
       : empty("無成交記錄");
 
     const eq = (Array.isArray(st.equityCurve) ? st.equityCurve : []).filter((pp) => pp && pp.cum != null);
+    const eqEx = (Array.isArray(st.equityCurveExBuilder) ? st.equityCurveExBuilder : []).filter((pp) => pp && pp.cum != null);
     const eqPanel = eq.length >= 2 ? (() => {
       const W = 720, H = 120, PAD = 8;
       const vals = eq.map((pp) => pp.cum);
-      const mn = Math.min(0, ...vals), mx = Math.max(0, ...vals);
+      const valsEx = eqEx.length === eq.length ? eqEx.map((pp) => pp.cum) : [];
+      const allV = [...vals, ...valsEx];
+      const mn = Math.min(0, ...allV), mx = Math.max(0, ...allV);
       const rg0 = mx - mn || 1;
       const rg = rg0 * 1.15;
       const base = mn - (rg - rg0) / 2;
       const Y = (v) => H - PAD - ((v - base) / rg) * (H - PAD * 2);
-      const pts = vals.map((v, i) => `${(PAD + (i * (W - PAD * 2)) / (vals.length - 1)).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+      const toPts = (arr) => arr.map((v, i) => `${(PAD + (i * (W - PAD * 2)) / (arr.length - 1)).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+      const pts = toPts(vals);
+      const ptsEx = valsEx.length >= 2 ? toPts(valsEx) : "";
       const last = vals[vals.length - 1];
+      const lastEx = valsEx.length ? valsEx[valsEx.length - 1] : null;
       const col = last >= 0 ? "#4ade80" : "#f87171";
       const fmtT = (tt) => { const d = new Date(tt); return `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
-      return `<div class="grid" style="margin-bottom:12px">${panel("累計淨損益曲線", `${vals.length} 筆 · 現在 ${sgn(last, 2)}`, `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:120px;display:block"><line x1="0" x2="${W}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" stroke="rgba(148,163,184,.35)" stroke-dasharray="4 4"/><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2"/></svg><div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--faint)"><span>${fmtT(eq[0].t)}</span><span>峰 ${sgn(mx, 2)} · 谷 ${sgn(mn, 2)}</span><span>${fmtT(eq[eq.length - 1].t)}</span></div>`)}</div>`;
+      return `<div class="grid" style="margin-bottom:12px">${panel("累計淨損益曲線", `${vals.length} 筆 · 含Builder ${sgn(last, 2)}${lastEx != null ? ` · 不含 ${sgn(lastEx, 2)}` : ""}`, `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:120px;display:block"><line x1="0" x2="${W}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" stroke="rgba(148,163,184,.35)" stroke-dasharray="4 4"/>${ptsEx ? `<polyline points="${ptsEx}" fill="none" stroke="rgba(148,163,184,.75)" stroke-width="1.5" stroke-dasharray="5 3"/>` : ""}<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2"/></svg><div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--faint)"><span>${fmtT(eq[0].t)}</span><span>峰 ${sgn(mx, 2)} · 谷 ${sgn(mn, 2)} · 灰虛線=官方盈虧口徑（不含Builder）</span><span>${fmtT(eq[eq.length - 1].t)}</span></div>`)}</div>`;
     })() : "";
 
     const toks = (sol.tokens || []).filter((t) => (t.valueUsd || 0) >= 0.01).sort((a, b) => (b.valueUsd || 0) - (a.valueUsd || 0));

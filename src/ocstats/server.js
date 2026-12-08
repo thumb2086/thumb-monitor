@@ -669,6 +669,54 @@ const BUNDLE_DIR = path.join(process.env.USERPROFILE || process.env.HOME || proc
 const BUNDLE_FILE = path.join(BUNDLE_DIR, `attr-bundle-${crypto.createHash('sha1').update(BACKUP_SRC.toLowerCase()).digest('hex').slice(0, 12)}.json`);
 const BUNDLE_FILE_LEGACY = path.join(__dirname, '.attr-bundle.json');
 const BUNDLE_SAVE_MS = 60000; // don't hammer the disk while chatting
+
+// 下次允許掃描的時間（上次啟動掃描後 + MIN_SCAN_INTERVAL；掃描中/失敗時同理），
+// 避免 interval 每 60 秒重複觸發、或多個程序同時掃同一顆 DB 把硬碟打滿。
+let nextScanAt = 0;
+let scanLock = null;
+function scanLockPath() {
+  return BUNDLE_FILE.replace(/attr-bundle-/, 'attr-scan-').replace(/\.json$/, '.lock');
+}
+function pidAlive(pid) {
+  if (!pid) return false;
+  if (pid === process.pid) return true;
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
+}
+// 跨程序掃描鎖：同一顆 DB 同一時間只允許一個程序重建 bundle（另一個先用磁碟快取）。
+function tryAcquireScanLock() {
+  const lp = scanLockPath();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      fs.mkdirSync(BUNDLE_DIR, { recursive: true });
+      const fd = fs.openSync(lp, 'wx');
+      fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, at: Date.now() }));
+      return { fd, path: lp };
+    } catch (e) {
+      if (e.code !== 'EEXIST') return null;
+      try {
+        const o = JSON.parse(fs.readFileSync(lp, 'utf8'));
+        const fresh = Date.now() - (o.at || 0) < 10 * 60 * 1000;
+        if (fresh && pidAlive(o.pid)) return null;
+        fs.unlinkSync(lp);
+      } catch (_) { try { fs.unlinkSync(lp); } catch (_) {} }
+    }
+  }
+  return null;
+}
+function releaseScanLock() {
+  if (!scanLock) return;
+  const l = scanLock;
+  scanLock = null;
+  try { fs.closeSync(l.fd); } catch (_) {}
+  try { fs.unlinkSync(l.path); } catch (_) {}
+}
+// 視窗工具計數的起始時間（今天/7天/30天/90天本地午夜），worker 掃完一次-bundle 時一併算好
+function toolWindowStarts(now) {
+  const d0 = new Date(now);
+  d0.setHours(0, 0, 0, 0);
+  const t0 = d0.getTime();
+  return [t0, t0 - 6 * 86400000, t0 - 29 * 86400000, t0 - 89 * 86400000];
+}
 // Cache is bound to the DATABASE PATH it was computed from, so pointing
 // OPENCODE_DATA at another DB (tests, a restored copy) never reuses it.
 // Deliberately NOT keyed on size/mtime: the live DB grows on every message,
@@ -709,7 +757,7 @@ function serializeBundle(a, tools) {
   };
   return JSON.stringify({
     v: 2, builtAt: a.builtAt, db: dbFingerprint(), dbRevision: dbRevision(), byPeriodStart: a.byPeriodStart,
-    tools: tools ? { embedded: tools.embedded, startMs: tools.startMs, counts: tools.counts } : null,
+    tools: tools ? { embedded: tools.embedded, startMs: tools.startMs, counts: tools.counts, windows: tools.windows || null } : null,
     perDay: days,
     perModel: setToArr(a.perModel), perAgent: setToArr(a.perAgent),
     perSession: a.perSession, totals: a.totals, periods,
@@ -749,7 +797,10 @@ function reviveBundle(o) {
 function saveBundleCache(a, tools) {
   try {
     fs.mkdirSync(BUNDLE_DIR, { recursive: true });
-    fs.writeFileSync(BUNDLE_FILE, serializeBundle(a, tools));
+    // 原子替換：另一個程序同時讀檔時不會讀到半截 JSON（舊寫法直接覆寫會讓對方讀失敗後重掃）
+    const tmp = `${BUNDLE_FILE}.tmp-${process.pid}`;
+    fs.writeFileSync(tmp, serializeBundle(a, tools));
+    fs.renameSync(tmp, BUNDLE_FILE);
   } catch (_) {}
 }
 function loadBundleCache() {
@@ -763,6 +814,13 @@ function loadBundleCache() {
         // the first worker round lands.
         if (o.tools && o.tools.counts) {
           toolsCache = { at: o.builtAt, embedded: o.tools.embedded, startMs: 0, counts: o.tools.counts, fromWorker: true };
+        }
+        // 磁碟 bundle 的下次掃描時間 = 建置時間 + MIN_SCAN_INTERVAL：剛建好的快取啟動時不重掃
+        nextScanAt = Math.max(nextScanAt, o.builtAt + MIN_SCAN_INTERVAL);
+        if (o.tools && o.tools.windows) {
+          for (const [s, counts] of Object.entries(o.tools.windows)) {
+            toolsWindowCache.set(+s, { at: o.builtAt, embedded: o.tools.embedded, counts });
+          }
         }
         // Migrate the pre-2.8.4 in-package location on first load.
         if (file !== BUNDLE_FILE) {
@@ -811,33 +869,27 @@ function refreshAttrBundle() {
   if (ATTR_SCAN_DISABLED) return attrAllCache ? attrAllCache.a : null;
   const now = Date.now();
   if (attrAllCache && now - attrAllCache.at < ATTR_TTL) return attrAllCache.a;
-  // Serve a stale bundle without scanning while one is in flight or the scan
-  // interval has not elapsed — and, for long uptimes, keep serving it (with a
-  // background refresh only when it is older than SERVE_STALE_MAX_AGE) instead
-  // of ever blocking a request.
-  if (attrAllCache) {
-    if (attrBundlePending) return attrAllCache.a;
-    if (attrLastScan && now - attrLastScan < MIN_SCAN_INTERVAL) {
-      attrAllCache.at = now; // fresh enough for the TTL check above
-      return attrAllCache.a;
-    }
-    if (now - attrAllCache.at < SERVE_STALE_MAX_AGE) {
-      attrAllCache.at = now;
-      return attrAllCache.a;
-    }
-  }
+  // 還沒到下次掃描時間：直接用舊 bundle 回應，完全不碰硬碟（修掉舊寫法把 at 一直往後推導致永遠不掃、或反過來每次啟動重掃的循環）
+  if (attrAllCache && now < nextScanAt) return attrAllCache.a;
   const rev = dbRevision();
-  // DB hasn't changed since the last scan: just extend the TTL, no scan.
+  // DB 自上次掃描以來沒變：往後延一個掃描間隔即可，不掃
   if (attrAllCache && rev && attrAllCache.dbRevision === rev) {
-    attrAllCache.at = now;
+    nextScanAt = now + MIN_SCAN_INTERVAL;
     return attrAllCache.a;
   }
-  // A bundle older than the stale ceiling is served once more while the fresh
-  // scan runs in the background — never inline, never on the request path.
-  if (attrAllCache && now - attrAllCache.at < SERVE_STALE_MAX_AGE) {
-    attrAllCache.at = now;
-    return attrAllCache.a;
+  // 跨程序鎖：另一個 thumb-monitor（TUI/Web）正在掃同一顆 DB 時不要跟著掃，
+  // 先試著讀它剛寫好的新磁碟 bundle，60 秒後再試（interval 會再呼叫進來）。
+  const lock = tryAcquireScanLock();
+  if (!lock) {
+    try {
+      const fresh = loadBundleCache();
+      if (fresh && (!attrAllCache || fresh.at > attrAllCache.at)) attrAllCache = fresh;
+    } catch (_) {}
+    nextScanAt = Math.max(nextScanAt, now + 60000);
+    return attrAllCache ? attrAllCache.a : null;
   }
+  scanLock = lock;
+  nextScanAt = now + MIN_SCAN_INTERVAL;
   attrBundlePending = true;
   attrWorkerActive = true;
   attrLastScan = now;
@@ -867,11 +919,21 @@ function spawnAttrWorker(now, rev) {
     const waiters = attrBundleWaiters.splice(0);
     for (const f of waiters) f();
     if (!attrAllCache) {
+      // 無快取可用的冷啟動才 inline 建（仍是在背景 promise 裡，不是請求路徑），並順便算工具計數
       buildAttrBundle(now).then((a) => {
         a.builtAt = now;
         attrAllCache = { at: now, a };
+        try {
+          const counts = scanToolCounts(0);
+          toolsCache = { at: now, embedded: schema.embeddedTools, startMs: 0, counts, fromWorker: true };
+          for (const s of toolWindowStarts(now)) {
+            toolsWindowCache.set(s, { at: now, embedded: schema.embeddedTools, counts: scanToolCounts(s) });
+          }
+        } catch (_) {}
         settleBundle(now, `built inline in ${Date.now() - now}ms (worker unavailable)`);
-      }).catch((e) => console.error('inline bundle failed:', e && e.message));
+      }).catch((e) => { releaseScanLock(); console.error('inline bundle failed:', e && e.message); });
+    } else {
+      releaseScanLock();
     }
   }
   let w;
@@ -897,6 +959,11 @@ function spawnAttrWorker(now, rev) {
       if (m.tools) {
         toolsCache = { at: m.builtAt, embedded: m.tools.embedded, startMs: 0, counts: m.tools.counts, fromWorker: true };
       }
+      if (m.toolsWindows) {
+        for (const [s, counts] of Object.entries(m.toolsWindows)) {
+          toolsWindowCache.set(+s, { at: m.builtAt, embedded: schema.embeddedTools, counts });
+        }
+      }
       settleBundle(m.builtAt, `rebuilt in ${Date.now() - m.builtAt}ms (worker)`);
     } catch (e) {
       failBundle('bad worker payload: ' + (e && e.message));
@@ -914,7 +981,9 @@ function settleBundle(now, msg) {
   console.log(`attr bundle ${msg}`);
   if (now - (attrLastSave || 0) > BUNDLE_SAVE_MS) {
     attrLastSave = now;
-    saveBundleCache(attrAllCache.a, toolsCache);
+    const windows = {};
+    for (const [s, v] of toolsWindowCache) windows[s] = v.counts;
+    saveBundleCache(attrAllCache.a, toolsCache ? { ...toolsCache, windows } : null);
   }
   const waiters = attrBundleWaiters.splice(0);
   for (const f of waiters) f();
@@ -929,6 +998,8 @@ function settleBundle(now, msg) {
   // per tick so startup never blocks.
   prewarmReports();
   prewarmWindowStats();
+  // 存檔完成後才放鎖：另一個程序拿到鎖後讀到的磁碟 bundle 一定是新版，不會重複掃一次去拿同一份
+  releaseScanLock();
 }
 
 // Pure tool-count scan (no cache side effects) so the worker can run it.
@@ -959,27 +1030,24 @@ function scanToolCounts(startMs) {
 // 全期（startMs=0）沿用 worker 寫入的單一 toolsCache；有視窗的查詢走 toolsWindowCache
 // 多窗快取，避免 1/7/30 來回切換時彼此覆寫、每次都重新 inline 掃描。
 function toolCountsFor(now, startMs) {
+  getDb(); // 確保 schema.embeddedTools 已偵測（本身只做 SELECT 1 健康檢查，不掃描）
   if (startMs) {
     const hit = toolsWindowCache.get(startMs);
-    if (hit && hit.embedded === schema.embeddedTools && now - hit.at <= TOOLS_TTL) return hit.counts;
-    if (attrWorkerActive) return (hit && hit.counts) || {};
-    const counts = scanToolCounts(startMs);
-    toolsWindowCache.set(startMs, { at: now, embedded: schema.embeddedTools, counts });
-    if (toolsWindowCache.size > 24) {
-      for (const [k, v] of toolsWindowCache) {
-        if (now - v.at > TOOLS_TTL) toolsWindowCache.delete(k);
-      }
+    if (hit && hit.embedded === schema.embeddedTools) {
+      // 過期只觸發背景重掃，請求路徑永遠不 inline 掃 DB（這是開 OC 卡頓與硬碟狂讀的主因）
+      if (now - hit.at > TOOLS_TTL) refreshAttrBundle();
+      return hit.counts;
     }
-    return counts;
+    refreshAttrBundle();
+    return {};
   }
   const hit = toolsCache;
-  if (hit && hit.startMs === startMs && hit.embedded === schema.embeddedTools
-      && (hit.fromWorker || now - hit.at <= TOOLS_TTL)) {
+  if (hit && hit.startMs === startMs && hit.embedded === schema.embeddedTools) {
+    if (!hit.fromWorker && now - hit.at > TOOLS_TTL) refreshAttrBundle();
     return hit.counts;
   }
-  if (attrWorkerActive || (hit && hit.startMs === startMs)) return (hit && hit.counts) || {};
-  toolsCache = { at: now, embedded: schema.embeddedTools, startMs, counts: scanToolCounts(startMs) };
-  return toolsCache.counts;
+  refreshAttrBundle();
+  return (hit && hit.counts) || {};
 }
 function computeMedian(arr) {
   if (!arr.length) return 0;
@@ -1668,10 +1736,14 @@ const server = http.createServer(async (req, res) => {
       } else {
         try {
           const w = getWindowedStats(days);
-          if (w && (!attrWorkerActive || (w.tools && w.tools.length))) {
-            windowStatsCache.set(days, { at: Date.now(), snap, val: w });
+          if (w) {
+            // 數字（overview/cost/models）立刻用視窗版；工具排行在 worker 掃完前先空著，
+            // 不快取空工具版，下一次請求自動補上（舊寫法會連數字一起退回全期，看起來像週期沒作用）
             data = w;
             modelsTop = w.models;
+            if (!attrWorkerActive || (w.tools && w.tools.length)) {
+              windowStatsCache.set(days, { at: Date.now(), snap, val: w });
+            }
           }
         } catch (e) { /* 視窗計算失敗時退回全期資料 */ }
       }
@@ -1910,6 +1982,7 @@ if (require.main !== module) {
     serializeBundle,
     reviveBundle,
     scanToolCounts,
+    toolWindowStarts,
     dbRevision,
     BACKUP_SRC,
     getEmbeddedToolsFlag: () => schema.embeddedTools,
@@ -1919,6 +1992,7 @@ if (require.main !== module) {
 
 function gracefulShutdown() {
   console.log('\nShutting down...');
+  releaseScanLock();
   if (db) try { db.close(); } catch (_) {}
   server.close(() => { process.exit(0); });
   setTimeout(() => process.exit(1), 5000);

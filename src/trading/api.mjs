@@ -1,12 +1,21 @@
 "use strict";
 
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+
 /**
  * 交易資料層（真實 API，唯讀）。
  *
  * - Hyperliquid 永續：公開 info 端點 POST https://api.hyperliquid.xyz/info
- *     clearinghouseState  目前持倉、保證金、未實現損益
+ *     clearinghouseState  目前持倉、保證金、未實現損益（主 dex + xyz 等 builder dex 分開查）
+ *     spotClearinghouseState 現貨 USDC 總額（交易權益 = USDC 總額 + 未實現損益）
+ *     portfolio           官方總權益/盈虧歷史（含 Earn，最新一點即目前總額）
  *     userFills           歷史成交（逐筆，含手續費、builder fee、已實現）
- *     meta                標的名稱對照
+ *     userFillsByTime     增量成交（本地快取續抓用，只抓上次之後的新成交）
+ * - 成交紀錄本地存儲：~/.thumb-monitor/cache/hyperliquid-fills-<addr>.json，
+ *   歷史成交幾乎不變，只增量合併新成交，不必每次全量重抓。
  * - Solana 現貨：公開 RPC getBalance + getTokenAccountsByOwner（jsonParsed）
  *     美元價格用 Jupiter 公開價格 API（非中國服務）
  *
@@ -62,24 +71,165 @@ async function jupPrices(mints) {
 // Hyperliquid
 // ---------------------------------------------------------------------------
 
+// 成交本地快取：歷史成交不會改，只會新增。用 userFillsByTime 增量續抓，
+// 程序重啟後讀磁碟快取，不必每次全量打 userFills。
+const fillCacheMem = new Map();
+
+function fillCachePath(addr) {
+  const dir = process.env.THUMB_MONITOR_CACHE_DIR || path.join(os.homedir(), ".thumb-monitor", "cache");
+  fs.mkdirSync(dir, { recursive: true });
+  const h = crypto.createHash("sha1").update(addr.toLowerCase()).digest("hex").slice(0, 12);
+  return path.join(dir, `hyperliquid-fills-${h}.json`);
+}
+
+// tid 是成交唯一識別；無 tid 時以時間+訂單+幣種+價格+數量+hash 組鍵去重
+function fillKey(f) {
+  return f.tid != null ? `t${f.tid}` : `${f.time}|${f.oid || ""}|${f.coin}|${f.px}|${f.sz}|${f.hash || ""}`;
+}
+
+function loadFillCache(addr) {
+  const hit = fillCacheMem.get(addr);
+  if (hit) return hit;
+  let entry = { fills: [], lastTime: 0, lastCheck: 0 };
+  try {
+    const o = JSON.parse(fs.readFileSync(fillCachePath(addr), "utf8"));
+    if (Array.isArray(o.fills) && o.fills.length) {
+      entry.fills = o.fills;
+      entry.lastTime = o.lastTime || o.fills[o.fills.length - 1]?.time || 0;
+    }
+  } catch { /* 尚無快取 */ }
+  fillCacheMem.set(addr, entry);
+  return entry;
+}
+
+function persistFillCache(addr, entry) {
+  try {
+    const p = fillCachePath(addr);
+    const tmp = `${p}.tmp-${process.pid}`;
+    fs.writeFileSync(tmp, JSON.stringify({ version: 1, address: addr, updatedAt: Date.now(), lastTime: entry.lastTime, fills: entry.fills }));
+    fs.renameSync(tmp, p); // 原子替換：讀到一半的舊檔不會變半截 JSON
+  } catch { /* 快取寫入失敗不影響本次資料，下次再續抓 */ }
+}
+
+async function loadFills(addr) {
+  const entry = loadFillCache(addr);
+  const now = Date.now();
+  // 60 秒內用記憶體快取就好（TUI/Web 兩個程序輪流刷新也不會重複打增量端點）
+  if (entry.fills.length && now - entry.lastCheck < 60000) return entry.fills;
+  entry.lastCheck = now;
+  try {
+    if (entry.fills.length && entry.lastTime > 0) {
+      // 增量：只抓上次最後一筆往前緩衝 2 分鐘到現在的新成交，合併去重
+      const fresh = await hlInfo({
+        type: "userFillsByTime",
+        user: addr,
+        startTime: Math.max(0, entry.lastTime - 120000),
+        endTime: now,
+        aggregateByTime: false,
+      });
+      if (Array.isArray(fresh) && fresh.length) {
+        const map = new Map(entry.fills.map((f) => [fillKey(f), f]));
+        let changed = false;
+        for (const f of fresh) {
+          const k = fillKey(f);
+          if (!map.has(k)) { map.set(k, f); changed = true; }
+        }
+        if (changed) {
+          entry.fills = [...map.values()].sort((a, b) => (a.time || 0) - (b.time || 0));
+          entry.lastTime = entry.fills[entry.fills.length - 1]?.time || entry.lastTime;
+          persistFillCache(addr, entry);
+        }
+      }
+    } else {
+      const fresh = await hlInfo({ type: "userFills", user: addr });
+      if (Array.isArray(fresh) && fresh.length) {
+        entry.fills = fresh.slice().sort((a, b) => (a.time || 0) - (b.time || 0));
+        entry.lastTime = entry.fills[entry.fills.length - 1]?.time || 0;
+        persistFillCache(addr, entry);
+      }
+    }
+  } catch (e) {
+    if (!entry.fills.length) throw e;
+    // 增量失敗就用本地快取（舊資料也比空白好），下次刷新再續抓
+  }
+  return entry.fills;
+}
+
+// 官方總權益快取（portfolio 端點歷史點約 2 小時一筆，60 秒內不重打）
+const portfolioCache = new Map();
+async function loadPortfolio(addr) {
+  const hit = portfolioCache.get(addr);
+  if (hit && Date.now() - hit.at < 60000) return hit.val;
+  try {
+    const rows = await hlInfo({ type: "portfolio", user: addr });
+    const all = Array.isArray(rows) ? rows.find((r) => r[0] === "allTime") : null;
+    const lastVal = (arr) => {
+      const last = Array.isArray(arr) ? arr.at(-1) : null;
+      if (Array.isArray(last)) return parseFloat(last[1] || "0") || null;
+      if (typeof last === "string") return parseFloat(last.split(" ")[1] || "0") || null;
+      return null;
+    };
+    const val = all ? {
+      totalEquity: lastVal(all[1]?.accountValueHistory),
+      officialPnl: lastVal(all[1]?.pnlHistory),
+    } : null;
+    if (val) portfolioCache.set(addr, { at: Date.now(), val });
+    return val;
+  } catch {
+    return hit ? hit.val : null;
+  }
+}
+
 /**
- * 取得永續帳戶全貌：當前倉位 + 歷史成交統計。
- * @returns {Promise<object>} { account, positions, stats, byCoin }
+ * 取得永續帳戶全貌：各 dex 持倉（主 dex + xyz 等）+ 現貨 USDC 權益 + 歷史成交統計。
+ * @returns {Promise<object>} { account, positions, fills, stats }
  */
 export async function fetchHyperliquid(user = DEFAULT_HL) {
   const addr = user || process.env.HL_ADDRESS || DEFAULT_HL;
-  const [state, fills] = await Promise.all([
-    hlInfo({ type: "clearinghouseState", user: addr }),
-    hlInfo({ type: "userFills", user: addr }).catch(() => []),
+  const fills = await loadFills(addr);
+
+  // 要查的 dex：主 dex + 成交紀錄裡出現過的 builder dex 前綴（xyz:TSLA 等）+ 保底 xyz
+  const dexSet = new Set([""]);
+  for (const f of fills) {
+    const m = /^([a-z][a-z0-9]*):/.exec(f.coin || "");
+    if (m) dexSet.add(m[1]);
+  }
+  dexSet.add("xyz");
+  const dexes = [...dexSet];
+
+  const [dexStates, spot, portfolio] = await Promise.all([
+    Promise.all(dexes.map(async (dex) => {
+      try {
+        const state = await hlInfo({ type: "clearinghouseState", user: addr, ...(dex ? { dex } : {}) });
+        return { dex, state };
+      } catch {
+        return { dex, state: null };
+      }
+    })),
+    hlInfo({ type: "spotClearinghouseState", user: addr }).catch(() => null),
+    loadPortfolio(addr),
   ]);
 
-  const positions = (state.assetPositions || [])
-    .map((ap) => {
+  const positions = [];
+  let marginUsedSum = 0;
+  let withdrawableSum = 0;
+  const byDex = {};
+  for (const { dex, state } of dexStates) {
+    if (!state) continue;
+    const ms = state.marginSummary || {};
+    const av = parseFloat(ms.accountValue || "0");
+    byDex[dex || "main"] = av;
+    marginUsedSum += parseFloat(ms.totalMarginUsed || "0");
+    withdrawableSum += parseFloat(state.withdrawable || "0");
+    for (const ap of state.assetPositions || []) {
       const p = ap.position || {};
-      return {
+      const size = Math.abs(parseFloat(p.szi || "0"));
+      if (!(size > 0)) continue;
+      positions.push({
         coin: p.coin,
+        dex: dex || "main",
         side: parseFloat(p.szi || "0") >= 0 ? "LONG" : "SHORT",
-        size: Math.abs(parseFloat(p.szi || "0")),
+        size,
         entry: parseFloat(p.entryPx || "0"),
         mark: parseFloat(p.positionValue || "0") / (parseFloat(p.szi || "0") || 1),
         value: parseFloat(p.positionValue || "0"),
@@ -89,14 +239,27 @@ export async function fetchHyperliquid(user = DEFAULT_HL) {
         liq: parseFloat(p.liquidationPx || "0") || null,
         leverage: p.leverage ? p.leverage.value : null,
         reduceOnly: !!p.reduceOnly,
-      };
-    })
-    .filter((p) => p.size > 0);
+      });
+    }
+  }
+
+  const unrealSum = positions.reduce((s, p) => s + (p.uPnl || 0), 0);
+  const usdc = (spot?.balances || []).find((b) => b.coin === "USDC");
+  const spotUsdc = usdc ? parseFloat(usdc.total || "0") : null;
+  const spotAvail = Array.isArray(spot?.tokenToAvailableAfterMaintenance)
+    ? parseFloat(spot.tokenToAvailableAfterMaintenance.find(([tok]) => tok === 0)?.[1] || "0")
+    : null;
 
   const account = {
-    value: parseFloat(state.marginSummary?.accountValue || "0"),
-    marginUsed: parseFloat(state.marginSummary?.totalMarginUsed || "0"),
-    withdrawable: parseFloat(state.withdrawable || "0"),
+    // 交易權益：現貨 USDC 總額（含已押保證金）+ 全部 dex 未實現損益；現貨抓不到才退回各 dex 帳戶值加總
+    value: spotUsdc != null ? spotUsdc + unrealSum : Object.values(byDex).reduce((s, v) => s + v, 0),
+    marginUsed: marginUsedSum || positions.reduce((s, p) => s + (p.margin || 0), 0),
+    withdrawable: spotAvail != null ? spotAvail : withdrawableSum,
+    spotUsdc,
+    spotHold: usdc ? parseFloat(usdc.hold || "0") : null,
+    byDex,
+    totalEquity: portfolio ? portfolio.totalEquity : null,
+    officialPnl: portfolio ? portfolio.officialPnl : null,
   };
 
   return { account, positions, fills, stats: summarizeFills(fills) };
@@ -105,7 +268,7 @@ export async function fetchHyperliquid(user = DEFAULT_HL) {
 /** 依成交逐筆聚合：勝率、已實現、手續費、各標的分帳。 */
 function summarizeFills(fills) {
   if (!Array.isArray(fills) || fills.length === 0) {
-    return { trades: 0, wins: 0, losses: 0, winRate: 0, realized: 0, fees: 0, builder: 0, net: 0, liquidations: 0, volume: 0, maxDrawdown: 0, equityCurve: [], byCoin: {} };
+    return { trades: 0, wins: 0, losses: 0, winRate: 0, realized: 0, fees: 0, builder: 0, net: 0, pnlExBuilder: 0, liquidations: 0, volume: 0, maxDrawdown: 0, equityCurve: [], equityCurveExBuilder: [], byCoin: {} };
   }
   let realized = 0;
   let fees = 0;
@@ -138,15 +301,20 @@ function summarizeFills(fills) {
     byCoin[c].fills += 1;
   }
 
-  // 最大回撤：依時間順序累積淨損益（已實現 − 手續費 − builder），取峰到谷的最大跌幅（金額，美元）
+  // 最大回撤與損益曲線：依時間順序累積（已實現 − 手續費 − builder），取峰到谷的最大跌幅。
+  // 官方頁面「盈虧」不含 builder fee，另存一條不含 builder 的曲線 equityCurveExBuilder 對照（Phantom 同口徑）。
   const chronological = [...fills].sort((a, b) => (a.time || 0) - (b.time || 0));
   let cum = 0;
+  let cumEx = 0;
   let peak = 0;
   let maxDrawdown = 0;
   const equityCurve = [];
+  const equityCurveExBuilder = [];
   for (const f of chronological) {
     cum += parseFloat(f.closedPnl || "0") - parseFloat(f.fee || "0") - parseFloat(f.builderFee || "0");
+    cumEx += parseFloat(f.closedPnl || "0") - parseFloat(f.fee || "0");
     equityCurve.push({ t: f.time || 0, cum: Math.round(cum * 10000) / 10000 });
+    equityCurveExBuilder.push({ t: f.time || 0, cum: Math.round(cumEx * 10000) / 10000 });
     if (cum > peak) peak = cum;
     if (peak - cum > maxDrawdown) maxDrawdown = peak - cum;
   }
@@ -160,10 +328,12 @@ function summarizeFills(fills) {
     fees,
     builder,
     net: realized - fees - builder,
+    pnlExBuilder: realized - fees,
     liquidations,
     volume,
     maxDrawdown,
     equityCurve,
+    equityCurveExBuilder,
     byCoin: Object.values(byCoin).sort((a, b) => b.realized - a.realized),
   };
 }

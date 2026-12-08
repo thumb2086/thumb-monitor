@@ -21,7 +21,7 @@ const { spawn } = require("node:child_process");
 const { fetchMining } = require("../mining/data.cjs");
 
 const PORT = parseInt(process.env.THUMB_MONITOR_PORT || process.env.OC_PORT || "4868", 10);
-const OC_PORT = PORT + 1;
+const OC_PORT = parseInt(process.env.THUMB_MONITOR_OC_PORT || "", 10) || PORT + 1; // TUI 內嵌模式與 Web 共用同一個 OC 子服務（由本 server spawn）
 const HERE = __dirname;
 const OC_DIR = path.join(HERE, "..", "ocstats");
 const INDEX = path.join(HERE, "..", "..", "web", "index.html");
