@@ -24,6 +24,10 @@ const C = {
   yellow: "#fbbf24",
   cyan: "#38bdf8",
   magenta: "#c084fc",
+  accent: "#38bdf8",
+  faint: "#5f6f88",
+  strong: "#e8eef7",
+  panelAlt: "#17202f",
 };
 
 function usd(n, dp = 2) {
@@ -85,10 +89,11 @@ function Panel({ title, flex = 0, children, style }) {
     {
       style: {
         border: true,
-        borderStyle: "single",
+        borderStyle: "rounded",
         borderColor: C.border,
+        titleColor: C.accent,
         title,
-        titleContent: title,
+        titleContent: `◆ ${title}`,
         flexDirection: "column",
         flexGrow: flex,
         flexShrink: 0,
@@ -107,8 +112,64 @@ function Row({ label, value, valueFg, labelFg = C.dim }) {
     "text",
     { fg: labelFg, wrapMode: "none", truncate: true },
     padEndDisp(truncDisp(label, 24), 24),
-    h("span", { fg: valueFg || C.text }, value)
+    h("span", { fg: valueFg || C.strong }, value)
   );
+}
+
+
+function KpiCard({ label, value, sub, fg = C.strong }) {
+  return h(
+    "box",
+    { style: { flexGrow: 1, flexShrink: 0, backgroundColor: C.panelAlt, paddingLeft: 1, paddingRight: 1, marginRight: 1 } },
+    h("text", { fg: C.faint, wrapMode: "none", truncate: true }, label),
+    h("text", { fg, wrapMode: "none", truncate: true }, value),
+    h("text", { fg: C.dim, wrapMode: "none", truncate: true }, sub || " ")
+  );
+}
+const BRAILLE_DOTS = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]];
+// 盲文折線圖：每格 2x4 點，比 ASCII 階層字元細緻；zero=true 時加零線點列
+function brailleChart(pts, colsW, rowsH, opts = {}) {
+  if (!pts || pts.length < 2 || colsW < 4 || rowsH < 1) return [];
+  const dotsW = colsW * 2, dotsH = rowsH * 4;
+  const vals = [];
+  for (let x = 0; x < dotsW; x++) {
+    const f = (x / Math.max(1, dotsW - 1)) * (pts.length - 1);
+    const i = Math.floor(f), fr = f - i;
+    vals.push(pts[i] * (1 - fr) + pts[Math.min(pts.length - 1, i + 1)] * fr);
+  }
+  let mn = Math.min(...vals), mx = Math.max(...vals);
+  if (opts.zero) { mn = Math.min(mn, 0); mx = Math.max(mx, 0); }
+  const rg0 = mx - mn || Math.abs(mx) * 0.1 || 1;
+  const base = mn - rg0 * 0.08, span = rg0 * 1.16;
+  const yOf = (v) => Math.max(0, Math.min(dotsH - 1, Math.round((1 - (v - base) / span) * (dotsH - 1))));
+  const grid = Array.from({ length: dotsH }, () => Array(dotsW).fill(false));
+  let prevY = yOf(vals[0]);
+  for (let x = 0; x < dotsW; x++) {
+    const y = yOf(vals[x]);
+    for (let yy = Math.min(prevY, y); yy <= Math.max(prevY, y); yy++) grid[yy][x] = true;
+    prevY = y;
+  }
+  if (opts.zero) { const zy = yOf(0); for (let x = 0; x < dotsW; x++) grid[zy][x] = true; }
+  const out = [];
+  for (let r = 0; r < rowsH; r++) {
+    let s = "";
+    for (let c = 0; c < colsW; c++) {
+      let bits = 0;
+      for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 2; dx++) if (grid[r * 4 + dy][c * 2 + dx]) bits |= BRAILLE_DOTS[dy][dx];
+      s += String.fromCharCode(0x2800 + bits);
+    }
+    out.push(s);
+  }
+  return out;
+}
+// 平滑水平長條：用 1/8 格部分方塊補尾，總寬固定 w 格
+function hbar(v, mx, w) {
+  const PART = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"];
+  if (w <= 0) return "";
+  if (!(mx > 0)) return " ".repeat(w);
+  const e = Math.max(0, Math.min(w * 8, Math.round((v / mx) * w * 8)));
+  const full = Math.floor(e / 8), rem = e % 8;
+  return "█".repeat(full) + (rem ? PART[rem] : "") + " ".repeat(Math.max(0, w - full - (rem ? 1 : 0)));
 }
 
 function App({ data, days, sortKey = "cost", interval, loading, error, width = 100, height = 40, heatTrend, quota, report, sbRef }) {
@@ -166,7 +227,7 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
     h(
       "box",
       { style: { flexDirection: "row", justifyContent: "space-between", paddingLeft: 1, paddingRight: 1 } },
-      h("text", { fg: C.cyan }, `minmon · oc stats (${days === -1 ? "all" : days + "d"}) [d]換週期 [s]排序`),
+      h("text", { fg: C.text, wrapMode: "none", truncate: true }, h("span", { fg: C.accent }, "\u258d "), `minmon · oc stats (${days === -1 ? "all" : days + "d"}) [d]換週期 [s]排序`),
       h(
         "text",
         { fg: C.dim },
@@ -192,11 +253,19 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
         ? h(
             "box",
             { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+            ...(innerW >= 70 ? [
+          h("box", { style: { flexDirection: "row", paddingLeft: 1, paddingRight: 1 } },
+            h(KpiCard, { label: "Sessions", value: comma(ov.sessions), sub: `${comma(ov.days)} 活躍天` }),
+            h(KpiCard, { label: "Messages", value: big(ov.messages), sub: "全部訊息" }),
+            h(KpiCard, { label: "總花費", value: usd(cost.total, 4), sub: `日均 ${usd(cost.avgDay, 4)}`, fg: C.yellow }),
+            h(KpiCard, { label: "總 Token", value: big(totalAll), sub: `Input ${big(cost.input)}`, fg: C.cyan })),
+        ] : [
             h(Row, { label: "Sessions", value: comma(ov.sessions) }),
             h(Row, { label: "Messages", value: comma(ov.messages) }),
             h(Row, { label: "活躍天數", value: comma(ov.days) }),
             h(Row, { label: "總花費", value: usd(cost.total, 4), valueFg: C.yellow }),
             h(Row, { label: "日均花費", value: usd(cost.avgDay, 4) }),
+        ]),
             h(Row, {
               label: "省下(估算)",
               value: cost.savedTotal != null ? usd(cost.savedTotal, 2) : "—",
@@ -263,15 +332,13 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
               const barW = Math.min(28, Math.max(4, innerW - 6 - suffixW));
               // sparkline 每個資料點 1 字（不插值拉滿整行；寬終端時維持可讀的短列）
               return [
-                h("text", { key: "sp1", wrapMode: "none", truncate: true }, "sessions ", h("span", { fg: C.cyan }, spark(s))),
-                h("text", { key: "sp2", wrapMode: "none", truncate: true }, "cost     ", h("span", { fg: C.yellow }, spark(c))),
-                h("text", { key: "sp3", wrapMode: "none", truncate: true }, "input    ", h("span", { fg: C.magenta }, spark(inp))),
-                h("text", { key: "sp4", wrapMode: "none", truncate: true }, "output   ", h("span", { fg: "#a78bfa" }, spark(out))),
-                h("text", { key: "sp5", wrapMode: "none", truncate: true }, "reason   ", h("span", { fg: "#f472b6" }, spark(rea))),
+                ...[["sessions", s, C.cyan], ["cost", c, C.yellow], ["input", inp, C.magenta], ["output", out, "#a78bfa"], ["reason", rea, "#f472b6"]].flatMap(([nm, arr, fg], si) => {
+                  const rows = brailleChart(arr, Math.max(8, innerW - 11), 2);
+                  return rows.map((r, ri) => h("text", { key: `sp${si}-${ri}`, wrapMode: "none", truncate: true }, ri === 0 ? `${padEndDisp(nm, 8)} ` : "         ", h("span", { fg }, r)));
+                }),
                 ...s.map((v, i) => {
                 // 長條依可用寬度縮放（實心 █＋空白補齊），日期／會話數／花費同行單一 text，欄位永遠對齊。
-                const filled = Math.max(0, Math.round((v / mx) * barW));
-                const bar = "█".repeat(filled) + " ".repeat(barW - filled);
+                const bar = hbar(v, mx, barW);
                 return h(
                   "text",
                   { key: String(i), fg: C.text, wrapMode: "none", truncate: true },
@@ -307,8 +374,20 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
                 const dow = (dt) => (new Date(dt + "T00:00:00").getDay() + 6) % 7;
                 const off = dates.length ? dow(dates[0]) : 0;
                 const weeks = Math.ceil((off + dates.length) / 7);
+                const at = (w, r) => { const i = w * 7 + r - off; return i >= 0 && i < dates.length ? dates[i] : null; };
                 const wd = ["一", "二", "三", "四", "五", "六", "日"];
-                const rows = [];
+                const monthRow = (() => {
+                  const cells = [];
+                  let prevM = -1;
+                  for (let w = 0; w < weeks; w++) {
+                    const d0 = at(w, 0) || at(w, 3) || "";
+                    const m = d0 ? parseInt(d0.slice(5, 7), 10) : -1;
+                    cells.push(h("span", { fg: C.faint }, m >= 0 && m !== prevM ? String(m).padStart(2, " ") : "  "));
+                    if (m >= 0) prevM = m;
+                  }
+                  return h("text", { key: "hm", fg: C.faint, wrapMode: "none", truncate: true }, "   ", ...cells);
+                })();
+                const rows = [monthRow];
                 for (let r = 0; r < 7; r++) {
                   const cells = [];
                   for (let w = 0; w < weeks; w++) {
@@ -398,8 +477,7 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
               const nameW = Math.max(8, Math.min(32, Math.round(innerW * 0.28)));
               const barW = Math.max(8, innerW - nameW - 18);
               return tools.slice(0, 20).map((t) => {
-                const filled = Math.max(0, Math.round(((t.count || 0) / mx) * 14));
-                const bar = "█".repeat(filled) + " ".repeat(14 - filled);
+                const bar = hbar(t.count || 0, mx, barW);
                 return h(
                   "text",
                   { key: t.name, fg: C.text, wrapMode: "none", truncate: true },
@@ -429,7 +507,7 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
               // 花費佔比與花費長條只在夠寬時加（太窄時它們會擠壓名稱欄）；長條依最大花費比例
               const costStr = innerW >= 70 ? `${usd(m.cost, 4)} (${share > 0 && share < 0.05 ? "<0.1" : Math.min(100, share).toFixed(1)}%)` : usd(m.cost, 4);
               const barWModel = innerW >= 84 ? Math.max(10, Math.min(28, Math.round(innerW * 0.16))) : 0;
-              const barStr = barWModel ? "█".repeat(Math.max(0, Math.round(((m.cost || 0) / maxModelCost) * barWModel))) : "";
+              const barStr = barWModel ? hbar(m.cost || 0, maxModelCost, barWModel).trimEnd() : "";
               const nameW = Math.max(10, Math.min(56, innerW - 2 - vw(mid) - vw(costStr) - (barStr ? vw(barStr) + 1 : 0)));
               const name = padEndDisp(truncDisp(m.name, nameW), nameW);
               return h(

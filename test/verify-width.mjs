@@ -49,6 +49,8 @@ const miningData = {
     { coin: "LTC", network: "LTC", autoWithdraw: true, amount: "0.00120158", threshold: 0.00075, reward_ratio: "0.1" },
     { coin: "BNB", network: "BSC", autoWithdraw: false, amount: "0.00477351", threshold: 0.01, reward_ratio: "0" },
   ],
+  hashHistory: Array.from({ length: 30 }, (_, i) => ({ t: Date.now() - (29 - i) * 10000, h: (58 + Math.sin(i / 3) * 4 + i * 0.1) * 1e12 })),
+  diffHistory: Array.from({ length: 30 }, (_, i) => ({ t: Date.now() - (29 - i) * 10000, d: Math.round(6.6e7 + Math.sin(i / 4) * 2e6 + i * 3e4) })),
 };
 
 function fillTs(hh, mm) {
@@ -71,6 +73,7 @@ const tradingData = {
         { coin: "xyz:NVDA", fills: 20, fees: 0.192, realized: 1.006 },
         { coin: "BTC", fills: 72, fees: 2.217, realized: -1.403 },
       ],
+      equityCurve: Array.from({ length: 24 }, (_, i) => ({ t: fillTs(1, i) || Date.now(), cum: Math.round((Math.sin(i / 4) * 2 - i * 0.22) * 10000) / 10000 })),
     },
     fills: [
       { time: fillTs(23, 44), tid: 1, coin: "BTC", side: "S", dir: "Close Long", px: "47552.00", sz: "0.00105", closedPnl: "-0.017" },
@@ -109,17 +112,18 @@ for (const w of [80, 56]) {
   check(`mining@${w} 資產列單行（幣別與餘額同行）`, usdt.includes("餘額"));
   check(`mining@${w} 獎勵事件面板存在`, mf.includes("獎勵事件"));
   check(`mining@${w} 算力曲線列存在`, mf.includes("算力曲線"));
+  check(`mining@${w} 算力曲線含盲文折線`, /[\u2800-\u28ff]/.test(mf));
   if (w === 80) console.log("----- mining@80 -----\n" + mf.split("\n").filter((l) => l.trim()).slice(0, 26).join("\n"));
 
   const of = await snap(OcApp, { data: ocData, days: 7, interval: 10, loading: false, error: null, width: w }, `OC@${w}`);
   const model = lineWith(of, "nemotron");
   check(`oc@${w} 模型列單行（名稱與花費同行）`, model.includes("訊息") && model.includes("$284.0822"));
   const trend = lineWith(of, "會話");
-  check(`oc@${w} 趨勢列單行（長條與會話數同行）`, /[@#█▆▇]/.test(trend));
-  const tokbar = of.split("\n").find((l) => l.includes("總 ") && /[@#█▆▇]/.test(l)) || "";
-  check(`oc@${w} Token 堆疊條（長條與總量同行）`, /[@#█▆▇]/.test(tokbar));
+  check(`oc@${w} 趨勢列單行（長條與會話數同行）`, /[@#█▉▊▋▌▍▎▏▆▇]/.test(trend));
+  const tokbar = of.split("\n").find((l) => l.includes("總 ") && /[@#█▉▊▋▌▍▎▏▆▇]/.test(l)) || "";
+  check(`oc@${w} Token 堆疊條（長條與總量同行）`, /[@#█▉▊▋▌▍▎▏▆▇]/.test(tokbar));
   const spark = lineWith(of, "sessions ");
-  check(`oc@${w} 趨勢 sparkline（sessions 列含 ASCII 階層字元且吃滿寬）`, /[.:=\-+*#@]/.test(spark) && spark.trimEnd().length >= w - 18, `len=${spark.trimEnd().length}`);
+  check(`oc@${w} 趨勢 sparkline（sessions 列含盲文曲線且吃滿寬）`, /[\u2800-\u28ff]/.test(spark) && spark.trimEnd().length >= w - 18, `len=${spark.trimEnd().length}`);
   if (w === 80) console.log("----- oc@80 -----\n" + of.split("\n").filter((l) => l.trim()).slice(0, 30).join("\n"));
 }
 
@@ -132,6 +136,7 @@ for (const w of [160, 80, 56]) {
     check(`trading@${w} 持倉列單行（未實現與 ROE 同行）`, pos.includes("未實現"));
     const byc = lineWith(tf, "xyz:NV");
     check(`trading@${w} 分帳列單行（幣種與損益同行）`, byc.includes("$1.01"));
+    check(`trading@${w} 淨損益曲線含盲文折線`, /[\u2800-\u28ff]/.test(tf));
   }
   if (w === 160) console.log("----- trading@160 -----\n" + tf.split("\n").filter((l) => l.trim()).slice(0, 34).join("\n"));
 }

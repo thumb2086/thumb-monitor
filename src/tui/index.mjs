@@ -59,6 +59,10 @@ const C = {
   green: "#4ade80",
   cyan: "#38bdf8",
   yellow: "#fbbf24",
+  accent: "#38bdf8",
+  faint: "#5b6b84",
+  strong: "#e8eef7",
+  panelAlt: "#17202f",
 };
 
 /**
@@ -95,6 +99,7 @@ function TabBar({ active, copied }) {
   return h(
     "box",
     { style: { flexDirection: "row", backgroundColor: C.panel, paddingLeft: 1, paddingRight: 1 } },
+    h("text", { fg: C.cyan, wrapMode: "none", truncate: true }, "\u25c6 "),
     ...TABS.map((t, i) =>
       h(
         "box",
@@ -103,6 +108,7 @@ function TabBar({ active, copied }) {
           style: {
             paddingLeft: 2,
             paddingRight: 2,
+            marginRight: 1,
             backgroundColor: i === active ? C.cyan : C.panel,
           },
         },

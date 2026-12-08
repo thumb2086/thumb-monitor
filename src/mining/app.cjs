@@ -26,6 +26,10 @@ const C = {
   yellow: "#fbbf24",
   cyan: "#38bdf8",
   magenta: "#c084fc",
+  accent: "#f5a524",
+  faint: "#5f6f88",
+  strong: "#e8eef7",
+  panelAlt: "#17202f",
 };
 
 function num(n, dp = 0) {
@@ -81,10 +85,11 @@ function Panel({ title, flex = 0, children, style }) {
     {
       style: {
         border: true,
-        borderStyle: "single",
+        borderStyle: "rounded",
         borderColor: C.border,
+        titleColor: C.accent,
         title,
-        titleContent: title,
+        titleContent: `◆ ${title}`,
         flexDirection: "column",
         flexGrow: flex,
         flexShrink: 0,
@@ -103,8 +108,64 @@ function Row({ label, value, valueFg, labelFg = C.dim }) {
     "text",
     { fg: labelFg, wrapMode: "none", truncate: true },
     padEndDisp(truncDisp(label, 16), 16),
-    h("span", { fg: valueFg || C.text }, value)
+    h("span", { fg: valueFg || C.strong }, value)
   );
+}
+
+
+function KpiCard({ label, value, sub, fg = C.strong }) {
+  return h(
+    "box",
+    { style: { flexGrow: 1, flexShrink: 0, backgroundColor: C.panelAlt, paddingLeft: 1, paddingRight: 1, marginRight: 1 } },
+    h("text", { fg: C.faint, wrapMode: "none", truncate: true }, label),
+    h("text", { fg, wrapMode: "none", truncate: true }, value),
+    h("text", { fg: C.dim, wrapMode: "none", truncate: true }, sub || " ")
+  );
+}
+const BRAILLE_DOTS = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]];
+// 盲文折線圖：每格 2x4 點，比 ASCII 階層字元細緻；zero=true 時加零線點列
+function brailleChart(pts, colsW, rowsH, opts = {}) {
+  if (!pts || pts.length < 2 || colsW < 4 || rowsH < 1) return [];
+  const dotsW = colsW * 2, dotsH = rowsH * 4;
+  const vals = [];
+  for (let x = 0; x < dotsW; x++) {
+    const f = (x / Math.max(1, dotsW - 1)) * (pts.length - 1);
+    const i = Math.floor(f), fr = f - i;
+    vals.push(pts[i] * (1 - fr) + pts[Math.min(pts.length - 1, i + 1)] * fr);
+  }
+  let mn = Math.min(...vals), mx = Math.max(...vals);
+  if (opts.zero) { mn = Math.min(mn, 0); mx = Math.max(mx, 0); }
+  const rg0 = mx - mn || Math.abs(mx) * 0.1 || 1;
+  const base = mn - rg0 * 0.08, span = rg0 * 1.16;
+  const yOf = (v) => Math.max(0, Math.min(dotsH - 1, Math.round((1 - (v - base) / span) * (dotsH - 1))));
+  const grid = Array.from({ length: dotsH }, () => Array(dotsW).fill(false));
+  let prevY = yOf(vals[0]);
+  for (let x = 0; x < dotsW; x++) {
+    const y = yOf(vals[x]);
+    for (let yy = Math.min(prevY, y); yy <= Math.max(prevY, y); yy++) grid[yy][x] = true;
+    prevY = y;
+  }
+  if (opts.zero) { const zy = yOf(0); for (let x = 0; x < dotsW; x++) grid[zy][x] = true; }
+  const out = [];
+  for (let r = 0; r < rowsH; r++) {
+    let s = "";
+    for (let c = 0; c < colsW; c++) {
+      let bits = 0;
+      for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 2; dx++) if (grid[r * 4 + dy][c * 2 + dx]) bits |= BRAILLE_DOTS[dy][dx];
+      s += String.fromCharCode(0x2800 + bits);
+    }
+    out.push(s);
+  }
+  return out;
+}
+// 平滑水平長條：用 1/8 格部分方塊補尾，總寬固定 w 格
+function hbar(v, mx, w) {
+  const PART = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"];
+  if (w <= 0) return "";
+  if (!(mx > 0)) return " ".repeat(w);
+  const e = Math.max(0, Math.min(w * 8, Math.round((v / mx) * w * 8)));
+  const full = Math.floor(e / 8), rem = e % 8;
+  return "█".repeat(full) + (rem ? PART[rem] : "") + " ".repeat(Math.max(0, w - full - (rem ? 1 : 0)));
 }
 
 function App({ data, interval, loading, error, width = 100, height = 40, sbRef }) {
@@ -126,50 +187,16 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
   const BARS = ".:-=+*#";
   // 算力曲線（1m 歷史）：依可用寬度燒成 48 格以內的 sparkline，附 min–max 區間
   const histPts = (Array.isArray(data?.hashHistory) ? data.hashHistory : []).map((p) => p && p.h).filter((v) => v > 0);
-  const sparkStr = histPts.length >= 2 ? (() => {
-    const mnV = Math.min(...histPts), mxV = Math.max(...histPts);
-    const rgV = mxV - mnV;
-    const stride = Math.max(1, Math.ceil(histPts.length / 48));
-    let sp = "";
-    for (let i = 0; i < histPts.length; i += stride) sp += rgV > 0 ? BARS[Math.min(7, Math.max(0, Math.round(((histPts[i] - mnV) / rgV) * 7)))] : BARS[3];
-    return sp;
-  })() : "";
+  const sparkStr = "";
   const sparkRange = histPts.length >= 2 ? ` ${num(Math.min(...histPts) / 1e12, 1)}–${num(Math.max(...histPts) / 1e12, 1)} TH/s` : "";
   const diffPts = (Array.isArray(data?.diffHistory) ? data.diffHistory : []).map((p) => p && p.d).filter((v) => v > 0);
-  const diffSpark = diffPts.length >= 2 ? (() => {
-    const mnV = Math.min(...diffPts), mxV = Math.max(...diffPts);
-    const rgV = mxV - mnV;
-    const stride = Math.max(1, Math.ceil(diffPts.length / 48));
-    let sp = "";
-    for (let i = 0; i < diffPts.length; i += stride) sp += rgV > 0 ? BARS[Math.min(7, Math.max(0, Math.round(((diffPts[i] - mnV) / rgV) * 7)))] : BARS[3];
-    return sp;
-  })() : "";
+  const diffSpark = "";
   const diffRange = diffPts.length >= 2 ? ` ${num(Math.min(...diffPts) / 1e6, 1)}–${num(Math.max(...diffPts) / 1e6, 1)} M` : "";
   // 多列面積圖：依可用寬度燒成 cols×rowsH 的區塊圖（彙整取樣、底部填充），
   // 比單行 sparkline 大得多又好讀；每列總寬不超過 innerW，wrapMode none 保底。
-  const areaRows = (pts, colsW, rowsH) => {
-    if (!pts || pts.length < 2 || colsW < 8 || rowsH < 2) return [];
-    const sampled = [];
-    for (let i = 0; i < colsW; i++) sampled.push(pts[Math.round((i * (pts.length - 1)) / (colsW - 1))]);
-    const mnV = Math.min(...sampled), mxV = Math.max(...sampled);
-    const rgV = mxV - mnV;
-    const base = rgV > 0 ? mnV - rgV * 0.08 : mnV;
-    const span = rgV > 0 ? rgV * 1.16 : 1;
-    const eighth = sampled.map((v) => Math.max(0, Math.min(rowsH * 8, Math.round(((v - base) / span) * rowsH * 8))));
-    const out = [];
-    for (let r = rowsH - 1; r >= 0; r--) {
-      let rowStr = "";
-      for (const e of eighth) {
-        const rem = e - r * 8;
-        rowStr += rem >= 8 ? "#" : rem > 0 ? BARS[rem - 1] : " ";
-      }
-      out.push(rowStr);
-    }
-    return out;
-  };
-  const chartCols = Math.max(12, innerW - 4);
-  const hashArea = areaRows(histPts, chartCols, 6);
-  const diffArea = areaRows(diffPts, chartCols, 4);
+  const chartCols = Math.max(12, innerW - 2);
+  const hashArea = brailleChart(histPts, chartCols, 5);
+  const diffArea = brailleChart(diffPts, chartCols, 4);
 
 
   // 捲動 ref 由 Root 傳入（UnifiedFrame 統一處理 PgDn/j/k 捲動鍵）；單獨渲染時用本地 ref
@@ -184,7 +211,7 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
     h(
       "box",
       { style: { flexDirection: "row", justifyContent: "space-between", paddingLeft: 1, paddingRight: 1 } },
-      h("text", { fg: C.cyan }, "minmon · mining"),
+      h("text", { fg: C.text, wrapMode: "none", truncate: true }, h("span", { fg: C.accent }, "\u258d "), "minmon · mining"),
       h(
         "text",
         { fg: C.dim },
@@ -209,12 +236,22 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
       h(
         "box",
         { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+        ...(innerW >= 76 ? [
+          h("box", { style: { flexDirection: "row", paddingLeft: 1, paddingRight: 1 } },
+            h(KpiCard, { label: "算力 1m", value: miner.hashrate1m ? `${num(miner.hashrate1m / 1e12, 2)} TH/s` : "—", sub: "近 1 分鐘", fg: C.green }),
+            h(KpiCard, { label: "算力 15m", value: miner.hashrate15m ? `${num(miner.hashrate15m / 1e12, 2)} TH/s` : "—", sub: "近 15 分鐘" }),
+            h(KpiCard, { label: "算力 1h", value: miner.hashrate1h ? `${num(miner.hashrate1h / 1e12, 2)} TH/s` : "—", sub: "近 1 小時" }),
+            h(KpiCard, { label: "接受/拒絕", value: `${miner.accepted ?? "—"} / ${miner.rejected ?? "—"}`, sub: "Shares", fg: (miner.rejected || 0) > 0 ? C.yellow : C.text })),
+          h(Row, { label: "難度", value: miner.difficulty != null ? num(miner.difficulty) : "—" }),
+          h(Row, { label: "延遲", value: miner.latency != null ? `${num(miner.latency)} ms` : "—", valueFg: C.cyan }),
+        ] : [
         h(Row, { label: "算力 (1m)", value: miner.hashrate1m ? `${num(miner.hashrate1m / 1e12, 2)} TH/s` : "—", valueFg: C.green }),
         h(Row, { label: "算力 (15m)", value: miner.hashrate15m ? `${num(miner.hashrate15m / 1e12, 2)} TH/s` : "—" }),
         h(Row, { label: "算力 (1h)", value: miner.hashrate1h ? `${num(miner.hashrate1h / 1e12, 2)} TH/s` : "—" }),
         h(Row, { label: "接受 / 拒絕", value: `${miner.accepted ?? "—"} / ${miner.rejected ?? "—"}`, valueFg: (miner.rejected || 0) > 0 ? C.yellow : C.text }),
         h(Row, { label: "難度", value: miner.difficulty != null ? num(miner.difficulty) : "—" }),
         h(Row, { label: "延遲", value: miner.latency != null ? `${num(miner.latency)} ms` : "—", valueFg: C.cyan }),
+        ]),
         h("text", { wrapMode: "none", truncate: true, fg: C.text },
           "算力曲線",
           h("span", { fg: C.dim }, sparkRange)),

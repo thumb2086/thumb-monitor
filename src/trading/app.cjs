@@ -27,6 +27,10 @@ const C = {
   yellow: "#fbbf24",
   cyan: "#38bdf8",
   magenta: "#c084fc",
+  accent: "#34d399",
+  faint: "#5f6f88",
+  strong: "#e8eef7",
+  panelAlt: "#17202f",
 };
 
 function money(n, dp = 2) {
@@ -90,10 +94,11 @@ function Panel({ title, flex = 0, children, style }) {
     {
       style: {
         border: true,
-        borderStyle: "single",
+        borderStyle: "rounded",
         borderColor: C.border,
+        titleColor: C.accent,
         title,
-        titleContent: title,
+        titleContent: `◆ ${title}`,
         flexDirection: "column",
         flexGrow: flex,
         flexShrink: 0,
@@ -113,8 +118,64 @@ function Row({ label, value, valueFg, labelFg = C.dim }) {
     "text",
     { fg: labelFg, wrapMode: "none", truncate: true },
     padEndDisp(truncDisp(label, 20), 20),
-    h("span", { fg: valueFg || C.text }, value)
+    h("span", { fg: valueFg || C.strong }, value)
   );
+}
+
+
+function KpiCard({ label, value, sub, fg = C.strong }) {
+  return h(
+    "box",
+    { style: { flexGrow: 1, flexShrink: 0, backgroundColor: C.panelAlt, paddingLeft: 1, paddingRight: 1, marginRight: 1 } },
+    h("text", { fg: C.faint, wrapMode: "none", truncate: true }, label),
+    h("text", { fg, wrapMode: "none", truncate: true }, value),
+    h("text", { fg: C.dim, wrapMode: "none", truncate: true }, sub || " ")
+  );
+}
+const BRAILLE_DOTS = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]];
+// 盲文折線圖：每格 2x4 點，比 ASCII 階層字元細緻；zero=true 時加零線點列
+function brailleChart(pts, colsW, rowsH, opts = {}) {
+  if (!pts || pts.length < 2 || colsW < 4 || rowsH < 1) return [];
+  const dotsW = colsW * 2, dotsH = rowsH * 4;
+  const vals = [];
+  for (let x = 0; x < dotsW; x++) {
+    const f = (x / Math.max(1, dotsW - 1)) * (pts.length - 1);
+    const i = Math.floor(f), fr = f - i;
+    vals.push(pts[i] * (1 - fr) + pts[Math.min(pts.length - 1, i + 1)] * fr);
+  }
+  let mn = Math.min(...vals), mx = Math.max(...vals);
+  if (opts.zero) { mn = Math.min(mn, 0); mx = Math.max(mx, 0); }
+  const rg0 = mx - mn || Math.abs(mx) * 0.1 || 1;
+  const base = mn - rg0 * 0.08, span = rg0 * 1.16;
+  const yOf = (v) => Math.max(0, Math.min(dotsH - 1, Math.round((1 - (v - base) / span) * (dotsH - 1))));
+  const grid = Array.from({ length: dotsH }, () => Array(dotsW).fill(false));
+  let prevY = yOf(vals[0]);
+  for (let x = 0; x < dotsW; x++) {
+    const y = yOf(vals[x]);
+    for (let yy = Math.min(prevY, y); yy <= Math.max(prevY, y); yy++) grid[yy][x] = true;
+    prevY = y;
+  }
+  if (opts.zero) { const zy = yOf(0); for (let x = 0; x < dotsW; x++) grid[zy][x] = true; }
+  const out = [];
+  for (let r = 0; r < rowsH; r++) {
+    let s = "";
+    for (let c = 0; c < colsW; c++) {
+      let bits = 0;
+      for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 2; dx++) if (grid[r * 4 + dy][c * 2 + dx]) bits |= BRAILLE_DOTS[dy][dx];
+      s += String.fromCharCode(0x2800 + bits);
+    }
+    out.push(s);
+  }
+  return out;
+}
+// 平滑水平長條：用 1/8 格部分方塊補尾，總寬固定 w 格
+function hbar(v, mx, w) {
+  const PART = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"];
+  if (w <= 0) return "";
+  if (!(mx > 0)) return " ".repeat(w);
+  const e = Math.max(0, Math.min(w * 8, Math.round((v / mx) * w * 8)));
+  const full = Math.floor(e / 8), rem = e % 8;
+  return "█".repeat(full) + (rem ? PART[rem] : "") + " ".repeat(Math.max(0, w - full - (rem ? 1 : 0)));
 }
 
 function App({ data, interval, loading, error, width = 100, height = 40, sbRef }) {
@@ -123,25 +184,7 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
   const stats = hyper.stats || {};
   const eqPts = (stats.equityCurve || []).map((p) => p.cum).filter((v) => v != null);
   // 淨損益多列折線圖（含零線）：依半寬面板可用寬度燒成 cols×6 格點陣，峰谷與零線一眼可見
-  const eqRows = eqPts.length >= 2 ? (() => {
-    const rowsH = 6;
-    const colsW = Math.max(12, Math.floor((Number(width) || 100) / 2) - 12);
-    const sampled = [];
-    for (let i = 0; i < colsW; i++) sampled.push(eqPts[Math.round((i * (eqPts.length - 1)) / (colsW - 1))]);
-    const mn = Math.min(0, ...sampled), mx = Math.max(0, ...sampled);
-    const rg0 = mx - mn || 1;
-    const rg = rg0 * 1.16;
-    const base = mn - (rg - rg0) / 2;
-    const zeroRow = Math.max(0, Math.min(rowsH - 1, Math.round((1 - (0 - base) / rg) * (rowsH - 1))));
-    const grid = Array.from({ length: rowsH }, () => Array(colsW).fill(" "));
-    for (let c = 0; c < colsW; c++) grid[zeroRow][c] = "-";
-    sampled.forEach((v, c) => {
-      const y01 = (v - base) / rg;
-      const r = Math.max(0, Math.min(rowsH - 1, Math.round((1 - y01) * (rowsH - 1))));
-      grid[r][c] = "*";
-    });
-    return grid.map((g) => g.join(""));
-  })() : [];
+  const eqRows = eqPts.length >= 2 ? brailleChart(eqPts, Math.max(12, Math.floor((Number(width) || 100) / 2) - 10), 6, { zero: true }) : [];
   const positions = hyper.positions || [];
   const acct = hyper.account || {};
   const fills = (hyper.fills || []).slice().sort((a, b) => (b.time || 0) - (a.time || 0));
@@ -173,7 +216,7 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
     h(
       "box",
       { style: { flexDirection: "row", justifyContent: "space-between", paddingLeft: 1, paddingRight: 1 } },
-      h("text", { fg: C.cyan }, "minmon --trading"),
+      h("text", { fg: C.text, wrapMode: "none", truncate: true }, h("span", { fg: C.accent }, "\u258d "), "minmon · trading"),
       h(
         "text",
         { fg: C.dim },
@@ -195,13 +238,24 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
       h(
         "box",
         { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+        ...(innerW >= 76 ? [
+          h("box", { style: { flexDirection: "row", paddingLeft: 1, paddingRight: 1 } },
+            h(KpiCard, { label: "Hyperliquid 淨值", value: usd(acct.value), sub: `已用 ${usd(acct.marginUsed)}` }),
+            h(KpiCard, { label: "未實現損益", value: money(unreal, 2), sub: `${positions.length} 持倉`, fg: pnlColor(unreal) }),
+            h(KpiCard, { label: "Solana 現貨", value: usd(sol.totalUsd), sub: `SOL ${(sol.sol || 0).toFixed(4)}` }),
+            h(KpiCard, { label: "SOL 餘額", value: (sol.sol || 0).toFixed(4), sub: `@ ${usd(sol.solPrice)}` })),
+          ...(acct.totalEquity != null ? [h(Row, { label: "總權益(含Earn)", value: usd(acct.totalEquity) })] : []),
+          h(Row, { label: "已用保證金", value: usd(acct.marginUsed) }),
+          h(Row, { label: "SPL 代幣", value: `${(sol.tokens || []).length} 種` }),
+        ] : [
         h(Row, { label: "Hyperliquid 淨值", value: usd(acct.value) }),
             ...(acct.totalEquity != null ? [h(Row, { label: "總權益(含Earn)", value: usd(acct.totalEquity) })] : []),
         h(Row, { label: "已用保證金", value: usd(acct.marginUsed) }),
         h(Row, { label: "未實現損益", value: `${money(unreal, 3)} (${pnlColor(unreal) === C.green ? "+" : ""}${usd(unreal)})`, valueFg: pnlColor(unreal) }),
         h(Row, { label: "Solana 現貨", value: usd(sol.totalUsd) }),
         h(Row, { label: "SOL 餘額", value: `${(sol.sol || 0).toFixed(4)} @ ${usd(sol.solPrice)}` }),
-        h(Row, { label: "SPL 代幣", value: `${(sol.tokens || []).length} 種` })
+        h(Row, { label: "SPL 代幣", value: `${(sol.tokens || []).length} 種` }),
+        ]),
       )
     ),
 
