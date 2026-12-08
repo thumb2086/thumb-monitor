@@ -122,7 +122,7 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
   // scrollbox 必須給明確高度（終端高扣掉分頁列/標題列/頁尾列）：只靠 flexGrow 時內容超高會讓 scrollbox
   // 長超過分配高度，整欄被上推、分頁標籤被擠出畫面（1.3.0 實測重現）。
   const sbH = Math.max(1, (Number(height) || 40) - 3);
-  const BARS = "▁▂▃▄▅▆▇█";
+  const BARS = ".:-=+*#";
   // 算力曲線（1m 歷史）：依可用寬度燒成 48 格以內的 sparkline，附 min–max 區間
   const histPts = (Array.isArray(data?.hashHistory) ? data.hashHistory : []).map((p) => p && p.h).filter((v) => v > 0);
   const sparkStr = histPts.length >= 2 ? (() => {
@@ -160,13 +160,13 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
       let rowStr = "";
       for (const e of eighth) {
         const rem = e - r * 8;
-        rowStr += rem >= 8 ? "\u2588" : rem > 0 ? BARS[rem - 1] : " ";
+        rowStr += rem >= 8 ? "#" : rem > 0 ? BARS[rem - 1] : " ";
       }
       out.push(rowStr);
     }
     return out;
   };
-  const chartCols = Math.max(12, Math.min(64, innerW - 14));
+  const chartCols = Math.max(12, innerW - 4);
   const hashArea = areaRows(histPts, chartCols, 6);
   const diffArea = areaRows(diffPts, chartCols, 4);
 
@@ -207,7 +207,7 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
       { title: "算力總覽", flex: 1 },
       h(
         "box",
-        { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+        { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
         h(Row, { label: "算力 (1m)", value: miner.hashrate1m ? `${num(miner.hashrate1m / 1e12, 2)} TH/s` : "—", valueFg: C.green }),
         h(Row, { label: "算力 (15m)", value: miner.hashrate15m ? `${num(miner.hashrate15m / 1e12, 2)} TH/s` : "—" }),
         h(Row, { label: "算力 (1h)", value: miner.hashrate1h ? `${num(miner.hashrate1h / 1e12, 2)} TH/s` : "—" }),
@@ -237,7 +237,7 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
         ? h("text", { fg: C.dim }, " 無 GPU 資料（nvidia-smi 無回應？）")
         : h(
             "box",
-            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+            { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
             ...gpuRows.map((g) => {
               // 單行固定寬度：名稱定寬、數字右對齊，同列同色段用 span，整列不用 flex 分欄。
               // 寬度防護：名稱欄依可用寬度動態縮；太窄時省略 core/mem 段、更窄再省略風扇段；
@@ -276,7 +276,7 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
         { title: `unMineable (${data?.coin || "DOGE"})`, flex: 1 },
         h(
           "box",
-          { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+          { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
           h(Row, {
             label: "餘額",
             value: `${num(pool.balance, 4)}`,
@@ -294,7 +294,7 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
         { title: "Pearl 網路", flex: 1 },
         h(
           "box",
-          { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+          { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
           h(Row, { label: "區塊高度", value: pearl.blockHeight != null ? num(pearl.blockHeight) : "—", valueFg: C.cyan }),
           h(Row, { label: "網路難度", value: pearl.difficulty != null ? Number(pearl.difficulty).toExponential(3) : "—" }),
           h(Row, { label: "同步", value: pearl.inSync == null ? "—" : pearl.inSync ? "是" : "否", valueFg: pearl.inSync ? C.green : C.red })
@@ -310,7 +310,7 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
         ? h("text", { fg: C.dim }, data?.hasCreds ? " 無資產資料" : " 需 unMineable 憑證（minmon init）")
         : h(
             "box",
-            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+            { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
             ...assets.map((a) => {
               const minAmt = parseFloat(a.threshold ?? a.min_withdrawal_threshold ?? "0");
               const amt = parseFloat(a.amount || "0");
@@ -320,7 +320,7 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
               // 門檻欄依可用寬度動態縮（餘額數字串過長時先截成 6 位小數），wrapMode none 保底防換行錯位。
               const amtStr = String(a.amount ?? "").length > 12 ? num(amt, 6) : String(a.amount ?? "—");
               const balSeg = `餘額 ${amtStr}${minAmt > 0 ? ` (${((amt / minAmt) * 100).toFixed(0)}%)` : ""}`;
-              const thrW = Math.max(8, Math.min(26, innerW - 17 - 13 - vw(balSeg)));
+              const thrW = Math.max(8, innerW - 17 - 13 - vw(balSeg));
               const coinSeg = padEndDisp(a.main ? `${a.coin} 主幣` : a.coin, 16);
               const ratioSeg = padEndDisp(`比例 ${a.reward_ratio != null ? (parseFloat(a.reward_ratio) * 100).toFixed(0) + "%" : "—"}`, 11);
               const thrSeg = padEndDisp(truncDisp(`門檻 ${minAmt > 0 ? minAmt : "—"}${net}${auto}`, thrW), thrW);
@@ -343,7 +343,7 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
         ? h("text", { fg: C.dim }, data?.hasCreds ? " 尚無事件" : " 需 unMineable 憑證（minmon init）")
         : h(
             "box",
-            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+            { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
             ...evList0.slice(0, 12).map((e, i) => {
               const d = e.data || {};
               const amt = e.amount != null ? e.amount : d.amount;

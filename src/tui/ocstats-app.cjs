@@ -127,6 +127,8 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
   // 面板可用寬度（扣邊框與 padding 保底）：模型列名稱欄與趨勢長條依此動態縮，整列不換行，
   // 否則單列 text 換行會讓 OpenTUI 差分渲染行號錯位，長時間運行後畫面變亂碼甚至消失。
   const innerW = Math.max(24, (Number(width) || 100) - 6);
+  const agentNameW = Math.max(12, Math.min(30, Math.round(innerW * 0.24)));
+  const provNameW = Math.max(16, Math.min(48, Math.round(innerW * 0.38)));
   // scrollbox 必須給明確高度（終端高扣掉分頁列/標題列/頁尾列）：只靠 flexGrow 時內容超高會讓 scrollbox
   // 長超過分配高度，整欄被上推、分頁標籤被擠出畫面（1.3.0 實測重現）。
   const sbH = Math.max(1, (Number(height) || 40) - 3);
@@ -138,21 +140,22 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
     { v: cost.cacheRead || 0, fg: C.green },
     { v: cost.cacheWrite || 0, fg: C.red },
   ].filter((s) => s.v > 0);
-  const tokBarW = Math.max(8, Math.min(48, innerW - 12));
+  const tokBarW = Math.max(8, innerW - vw(` 總 ${big(totalAll)}`) - 1);
   const tokBarSpans = (() => {
     if (!(totalAll > 0)) return [];
     let rem = tokBarW;
     return tokSegs.map((s, i) => {
       const w = i === tokSegs.length - 1 ? rem : Math.max(0, Math.round((s.v / totalAll) * tokBarW));
       rem -= w;
-      return h("span", { key: i, fg: s.fg }, "█".repeat(Math.max(0, w)));
+      return h("span", { key: i, fg: s.fg }, "#".repeat(Math.max(0, w)));
     });
   })();
 
   // 捲動 ref 由 Root 傳入（UnifiedFrame 統一處理 PgDn/j/k 捲動鍵）；單獨渲染時用本地 ref
   const localSb = React.useRef(null);
   const scrRef = sbRef || localSb;
-  const BARS = "▁▂▃▄▅▆▇█";
+  const BARS = ".:-=+*#@";
+  const sparkTo = (arr, w) => { if (!arr.length || w < 1) return ""; const m2 = Math.max(1, ...arr); let out = ""; for (let i = 0; i < w; i++) { const v = arr[Math.round((i * (arr.length - 1)) / Math.max(1, w - 1))] || 0; out += BARS[Math.min(7, Math.floor((v / m2) * 8))]; } return out; };
 
   return h(
     "box",
@@ -183,11 +186,11 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
     // 總覽（單欄 label:值：避免多欄擠壓時 CJK 寬度誤算造成互相壓住）
     h(
       Panel,
-      { title: "總覽" },
+      { title: "總覽", flex: 1 },
       has
         ? h(
             "box",
-            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+            { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
             h(Row, { label: "Sessions", value: comma(ov.sessions) }),
             h(Row, { label: "Messages", value: comma(ov.messages) }),
             h(Row, { label: "活躍天數", value: comma(ov.days) }),
@@ -213,11 +216,11 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
     // 用量（單欄 label:值，Token 組成數字照舊集中在同一面板方便對照）
     h(
       Panel,
-      { title: "Token 用量" },
+      { title: "Token 用量", flex: 1 },
       has
         ? h(
             "box",
-            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+            { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
             ...(tokBarSpans.length ? [h("text", { wrapMode: "none", truncate: true }, ...tokBarSpans, ` 總 ${big(totalAll)}`)] : []),
             h(Row, { label: "Input", value: big(cost.input), valueFg: C.cyan }),
             h(Row, { label: "Output", value: big(cost.output), valueFg: C.magenta }),
@@ -237,12 +240,12 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
     // 每日趨勢
     h(
       Panel,
-      { title: "每日趨勢" },
+      { title: "每日趨勢", flex: 1 },
       !trend || !(trend.sessions || []).length
         ? h("text", { fg: C.dim }, " 尚無趨勢資料")
         : h(
             "box",
-            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+            { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
             ...(() => {
               const s = [...(trend.sessions || [])].reverse().slice(-21);
               const c = [...(trend.cost || [])].reverse().slice(-21);
@@ -255,17 +258,19 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
               const spark = (arr) => { const m2 = Math.max(1, ...arr); return arr.map((v) => BARS[Math.min(7, Math.floor((v / m2) * 8))]).join(""); };
               // 寬度夠時加每日 Cache 讀段（移植自舊 Web 趨勢圖的 cache 面板）
               const showCache = innerW >= 92;
-              const barW = Math.max(4, Math.min(36, innerW - (showCache ? 44 : 27)));
+              const suffixW = Math.max(...s.map((v, i) => vw(` ${String(comma(v)).padStart(4)} 會話 ${usd(c[i], 4).padStart(9)}`) + (showCache ? vw(` cache ${big(cr[i])}`) : 0)));
+              const barW = Math.max(4, innerW - 6 - suffixW);
+              const sparkW = Math.max(10, innerW - 11);
               return [
-                h("text", { key: "sp1", wrapMode: "none", truncate: true }, "sessions ", h("span", { fg: C.cyan }, spark(s))),
-                h("text", { key: "sp2", wrapMode: "none", truncate: true }, "cost     ", h("span", { fg: C.yellow }, spark(c))),
-                h("text", { key: "sp3", wrapMode: "none", truncate: true }, "input    ", h("span", { fg: C.magenta }, spark(inp))),
-                h("text", { key: "sp4", wrapMode: "none", truncate: true }, "output   ", h("span", { fg: "#a78bfa" }, spark(out))),
-                h("text", { key: "sp5", wrapMode: "none", truncate: true }, "reason   ", h("span", { fg: "#f472b6" }, spark(rea))),
+                h("text", { key: "sp1", wrapMode: "none", truncate: true }, "sessions ", h("span", { fg: C.cyan }, sparkTo(s, sparkW))),
+                h("text", { key: "sp2", wrapMode: "none", truncate: true }, "cost     ", h("span", { fg: C.yellow }, sparkTo(c, sparkW))),
+                h("text", { key: "sp3", wrapMode: "none", truncate: true }, "input    ", h("span", { fg: C.magenta }, sparkTo(inp, sparkW))),
+                h("text", { key: "sp4", wrapMode: "none", truncate: true }, "output   ", h("span", { fg: "#a78bfa" }, sparkTo(out, sparkW))),
+                h("text", { key: "sp5", wrapMode: "none", truncate: true }, "reason   ", h("span", { fg: "#f472b6" }, sparkTo(rea, sparkW))),
                 ...s.map((v, i) => {
                 // 長條依可用寬度縮放（實心 █＋空白補齊），日期／會話數／花費同行單一 text，欄位永遠對齊。
                 const filled = Math.max(0, Math.round((v / mx) * barW));
-                const bar = "█".repeat(filled) + " ".repeat(barW - filled);
+                const bar = "#".repeat(filled) + " ".repeat(barW - filled);
                 return h(
                   "text",
                   { key: String(i), fg: C.text, wrapMode: "none", truncate: true },
@@ -285,10 +290,10 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
       ? [
           h(
             Panel,
-            { title: `活躍熱圖 (近${days === -1 ? 90 : Math.max(1, days || 7)}天)` },
+            { title: `活躍熱圖 (近${days === -1 ? 90 : Math.max(1, days || 7)}天)`, flex: 1 },
             h(
               "box",
-              { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+              { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
               ...(() => {
                 const byDate = {};
                 (heatTrend.dates || []).forEach((dt, i) => { byDate[dt] = ((heatTrend.input || [])[i] || 0) + ((heatTrend.cacheRead || [])[i] || 0); });
@@ -327,14 +332,15 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
       ? [
           h(
             Panel,
-            { title: "OpenRouter 額度" },
+            { title: "OpenRouter 額度", flex: 1 },
             h(
               "box",
-              { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+              { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
               ...quota.accounts.map((a) => {
                 const pctU = a.limitUsd ? Math.min(100, ((a.usedUsd || 0) / a.limitUsd) * 100) : 0;
-                const barFill = Math.max(0, Math.round((pctU / 100) * 16));
-                const bar = "\u2588".repeat(barFill) + "\u2591".repeat(16 - barFill);
+                const barWQ = Math.max(10, Math.min(44, innerW - vw(a.label) - 34));
+                const barFill = Math.max(0, Math.round((pctU / 100) * barWQ));
+                const bar = "#".repeat(barFill) + "-".repeat(barWQ - barFill);
                 const main = a.limitUsd != null ? `${a.label} ${bar} 用 ${usd(a.usedUsd, 2)} / ${usd(a.limitUsd, 2)}` : `${a.label} 免費層`;
                 return h(
                   "text",
@@ -353,14 +359,14 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
       ? [
           h(
             Panel,
-            { title: "代理排行與定價依據 (report)" },
+            { title: "代理排行與定價依據 (report)", flex: 1 },
             h(
               "box",
-              { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+              { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
               h("text", { key: "__ah", fg: C.dim, wrapMode: "none", truncate: true }, "代理："),
               ...(report.agents || []).slice(0, 8).map((a) =>
                 h("text", { key: a.agent, fg: C.text, wrapMode: "none", truncate: true },
-                  `${padEndDisp(truncDisp(a.agent, 18), 18)} ${String(comma(a.sessions)).padStart(6)} sessions `,
+                  `${padEndDisp(truncDisp(a.agent, agentNameW), agentNameW)} ${String(comma(a.sessions)).padStart(6)} sessions `,
                   h("span", { fg: C.yellow }, usd(a.cost, 2)),
                   h("span", { fg: C.dim }, ` in ${big(a.tok_in)}/out ${big(a.tok_out)} cache ${big(a.cache_read)}`))
               ),
@@ -369,7 +375,7 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
                 const nm = `${p.provider}/${p.model}`;
                 const kind = p.kind || (p.market == null || p.saved == null ? "unpriced" : typeof p.pricedAs === "string" ? (p.pricedAs.indexOf("proxy:") === 0 ? "proxy" : p.pricedAs === nm ? "exact" : "sibling") : p.pricedAs === true ? "exact" : "unpriced");
                 return h("text", { key: nm, fg: C.text, wrapMode: "none", truncate: true },
-                  `${padEndDisp(truncDisp(nm, 30), 30)} `,
+                  `${padEndDisp(truncDisp(nm, provNameW), provNameW)} `,
                   h("span", { fg: C.cyan }, kind),
                   h("span", { fg: C.dim }, ` \u00b7 市價 ${p.market == null ? "\u2014" : usd(p.market, 2)} \u00b7 省 ${p.saved == null ? "\u2014" : usd(p.saved, 2)}`));
               })
@@ -379,16 +385,17 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
       : []),
     h(
       Panel,
-      { title: `工具排行 (${(d.tools || []).length} 種)` },
+      { title: `工具排行 (${(d.tools || []).length} 種)`, flex: 1 },
       (d.tools || []).length === 0
         ? h("text", { fg: C.dim }, " 無資料")
         : h(
             "box",
-            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+            { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
             ...(() => {
               const tools = d.tools || [];
               const mx = Math.max(1, ...tools.map((t) => t.count || 0));
-              const nameW = Math.max(8, Math.min(26, innerW - 34));
+              const nameW = Math.max(8, Math.min(32, Math.round(innerW * 0.28)));
+              const barW = Math.max(8, innerW - nameW - 18);
               return tools.slice(0, 20).map((t) => {
                 const filled = Math.max(0, Math.round(((t.count || 0) / mx) * 14));
                 const bar = "█".repeat(filled) + " ".repeat(14 - filled);
@@ -407,12 +414,12 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
     // 模型排行
     h(
       Panel,
-      { title: `模型 (成本 ${models.length}) · 依${SORT_LABELS[sortKey] || sortKey}↓` },
+      { title: `模型 (成本 ${models.length}) · 依${SORT_LABELS[sortKey] || sortKey}↓`, flex: 1 },
       models.length === 0
         ? h("text", { fg: C.dim }, " 無資料")
         : h(
             "box",
-            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+            { style: { flexDirection: "column", justifyContent: "space-evenly", flexGrow: 1, paddingLeft: 1, paddingRight: 1 } },
             ...modelsSorted.map((m) => {
               // 單行固定寬度：名稱截齊、訊息數右對齊、花費收尾，整列用同一 text 節點畫，避免 flex 分欄錯位。
               // 名稱欄依可用寬度動態縮；wrapMode none 保底杜絕換行讓渲染錯位（長時間運行後亂碼的主因）。
@@ -420,7 +427,8 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
               const share = totalCost > 0 ? (m.cost / totalCost) * 100 : 0;
               // 花費佔比與花費長條只在夠寬時加（太窄時它們會擠壓名稱欄）；長條依最大花費比例
               const costStr = innerW >= 70 ? `${usd(m.cost, 4)} (${share > 0 && share < 0.05 ? "<0.1" : Math.min(100, share).toFixed(1)}%)` : usd(m.cost, 4);
-              const barStr = innerW >= 84 ? "█".repeat(Math.max(0, Math.round(((m.cost || 0) / maxModelCost) * 12))) : "";
+              const barWModel = innerW >= 84 ? Math.max(10, Math.min(28, Math.round(innerW * 0.16))) : 0;
+              const barStr = barWModel ? "#".repeat(Math.max(0, Math.round(((m.cost || 0) / maxModelCost) * barWModel))) : "";
               const nameW = Math.max(10, Math.min(56, innerW - 2 - vw(mid) - vw(costStr) - (barStr ? vw(barStr) + 1 : 0)));
               const name = padEndDisp(truncDisp(m.name, nameW), nameW);
               return h(

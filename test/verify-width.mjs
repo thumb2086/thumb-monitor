@@ -115,11 +115,11 @@ for (const w of [80, 56]) {
   const model = lineWith(of, "nemotron");
   check(`oc@${w} 模型列單行（名稱與花費同行）`, model.includes("訊息") && model.includes("$284.0822"));
   const trend = lineWith(of, "會話");
-  check(`oc@${w} 趨勢列單行（長條與會話數同行）`, trend.includes("█"));
+  check(`oc@${w} 趨勢列單行（長條與會話數同行）`, trend.includes("#"));
   const tokbar = lineWith(of, "總 ");
-  check(`oc@${w} Token 堆疊條（長條與總量同行）`, tokbar.includes("█"));
+  check(`oc@${w} Token 堆疊條（長條與總量同行）`, tokbar.includes("#"));
   const spark = lineWith(of, "sessions ");
-  check(`oc@${w} 趨勢 sparkline（sessions 列含塊字符）`, /[▁▂▃▄▅▆▇█]/.test(spark));
+  check(`oc@${w} 趨勢 sparkline（sessions 列含 ASCII 階層字元且吃滿寬）`, /[.:=\-+*#@]/.test(spark) && spark.trimEnd().length >= w - 18, `len=${spark.trimEnd().length}`);
   if (w === 80) console.log("----- oc@80 -----\n" + of.split("\n").filter((l) => l.trim()).slice(0, 30).join("\n"));
 }
 
