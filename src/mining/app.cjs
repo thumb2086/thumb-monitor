@@ -126,19 +126,21 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
   // 算力曲線（1m 歷史）：依可用寬度燒成 48 格以內的 sparkline，附 min–max 區間
   const histPts = (Array.isArray(data?.hashHistory) ? data.hashHistory : []).map((p) => p && p.h).filter((v) => v > 0);
   const sparkStr = histPts.length >= 2 ? (() => {
-    const maxV = Math.max(...histPts);
+    const mnV = Math.min(...histPts), mxV = Math.max(...histPts);
+    const rgV = mxV - mnV;
     const stride = Math.max(1, Math.ceil(histPts.length / 48));
     let sp = "";
-    for (let i = 0; i < histPts.length; i += stride) sp += BARS[Math.min(7, Math.floor((histPts[i] / maxV) * 8))];
+    for (let i = 0; i < histPts.length; i += stride) sp += rgV > 0 ? BARS[Math.min(7, Math.max(0, Math.round(((histPts[i] - mnV) / rgV) * 7)))] : BARS[3];
     return sp;
   })() : "";
   const sparkRange = histPts.length >= 2 ? ` ${num(Math.min(...histPts) / 1e12, 1)}–${num(Math.max(...histPts) / 1e12, 1)} TH/s` : "";
   const diffPts = (Array.isArray(data?.diffHistory) ? data.diffHistory : []).map((p) => p && p.d).filter((v) => v > 0);
   const diffSpark = diffPts.length >= 2 ? (() => {
-    const maxV = Math.max(...diffPts);
+    const mnV = Math.min(...diffPts), mxV = Math.max(...diffPts);
+    const rgV = mxV - mnV;
     const stride = Math.max(1, Math.ceil(diffPts.length / 48));
     let sp = "";
-    for (let i = 0; i < diffPts.length; i += stride) sp += BARS[Math.min(7, Math.floor((diffPts[i] / maxV) * 8))];
+    for (let i = 0; i < diffPts.length; i += stride) sp += rgV > 0 ? BARS[Math.min(7, Math.max(0, Math.round(((diffPts[i] - mnV) / rgV) * 7)))] : BARS[3];
     return sp;
   })() : "";
   const diffRange = diffPts.length >= 2 ? ` ${num(Math.min(...diffPts) / 1e6, 1)}–${num(Math.max(...diffPts) / 1e6, 1)} M` : "";

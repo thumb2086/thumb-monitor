@@ -359,8 +359,11 @@ th.sorted{color:var(--text)}
       const rg = rg0 > 0 ? rg0 * 1.3 : Math.max(1, mx * 0.05);
       const base = mn - (rg - rg0) / 2;
       const pts = vals.map((v, i) => `${(PAD + (i * (W - PAD * 2)) / (vals.length - 1)).toFixed(1)},${(H - PAD - ((v - base) / rg) * (H - PAD * 2)).toFixed(1)}`).join(" ");
+      const [fx, fy] = pts.split(" ")[0].split(",");
+      const [lx, ly] = pts.split(" ")[vals.length - 1].split(",");
+      const areaPts = `${pts} ${lx},${(H - PAD).toFixed(1)} ${fx},${(H - PAD).toFixed(1)}`;
       const fmtT = (t) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
-      return panel("算力曲線（1m）", `${hist.length} 筆 · ${mn.toFixed(1)}–${mx.toFixed(1)} TH/s`, `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:120px;display:block"><polyline points="${pts}" fill="none" stroke="var(--mine)" stroke-width="2"/></svg><div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--faint)"><span>${fmtT(hist[0].t)}</span><span>現在 ${vals[vals.length - 1].toFixed(2)} TH/s</span><span>${fmtT(hist[hist.length - 1].t)}</span></div>`);
+      return panel("算力曲線（1m）", `${hist.length} 筆 · ${mn.toFixed(1)}–${mx.toFixed(1)} TH/s`, `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:120px;display:block"><polygon points="${areaPts}" fill="var(--mine)" opacity="0.16"/><polyline points="${pts}" fill="none" stroke="var(--mine)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${fx}" cy="${fy}" r="4" fill="var(--mine)"/><circle cx="${lx}" cy="${ly}" r="4" fill="var(--mine)"/></svg><div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--faint)"><span>${fmtT(hist[0].t)}</span><span>現在 ${vals[vals.length - 1].toFixed(2)} TH/s</span><span>${fmtT(hist[hist.length - 1].t)}</span></div>`);
     })() : panel("算力曲線（1m）", "", empty(`累積中（已蒐集 ${hist.length} 筆，每 10 秒一筆）`));
 
     const diffHist = (Array.isArray(s.diffHistory) ? s.diffHistory : []).filter((pp) => pp && pp.d > 0);
@@ -372,8 +375,11 @@ th.sorted{color:var(--text)}
       const rg = rg0 > 0 ? rg0 * 1.3 : Math.max(1, mx * 0.05);
       const base = mn - (rg - rg0) / 2;
       const pts = vals.map((v, i) => `${(PAD + (i * (W - PAD * 2)) / (vals.length - 1)).toFixed(1)},${(H - PAD - ((v - base) / rg) * (H - PAD * 2)).toFixed(1)}`).join(" ");
+      const [fx, fy] = pts.split(" ")[0].split(",");
+      const [lx, ly] = pts.split(" ")[vals.length - 1].split(",");
+      const areaPts = `${pts} ${lx},${(H - PAD).toFixed(1)} ${fx},${(H - PAD).toFixed(1)}`;
       const fmtT = (tt) => { const d = new Date(tt); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
-      return panel("網路難度", `${diffHist.length} 筆 · ${mn.toFixed(1)}–${mx.toFixed(1)} M`, `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:120px;display:block"><polyline points="${pts}" fill="none" stroke="#c084fc" stroke-width="2"/></svg><div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--faint)"><span>${fmtT(diffHist[0].t)}</span><span>現在 ${vals[vals.length - 1].toFixed(1)} M</span><span>${fmtT(diffHist[diffHist.length - 1].t)}</span></div>`);
+      return panel("網路難度", `${diffHist.length} 筆 · ${mn.toFixed(1)}–${mx.toFixed(1)} M`, `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:120px;display:block"><polygon points="${areaPts}" fill="#c084fc" opacity="0.16"/><polyline points="${pts}" fill="none" stroke="#c084fc" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${fx}" cy="${fy}" r="4" fill="#c084fc"/><circle cx="${lx}" cy="${ly}" r="4" fill="#c084fc"/></svg><div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--faint)"><span>${fmtT(diffHist[0].t)}</span><span>現在 ${vals[vals.length - 1].toFixed(1)} M</span><span>${fmtT(diffHist[diffHist.length - 1].t)}</span></div>`);
     })() : panel("網路難度", "", empty(`累積中（已蒐集 ${diffHist.length} 筆，每 10 秒一筆）`));
 
     return `<div class="kpis">${kp}</div>
