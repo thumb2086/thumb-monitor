@@ -720,24 +720,32 @@ th.sorted{color:var(--text)}
   }
 
   let reportInflight = false;
+  let reportQueued = null;
   async function pollReport(pdays) {
-    // report 冷啟動需背景建置：ready=false 時退避重試（1s 起 ×1.5，上限 15s），ready 後快取並重繪
-    if (reportInflight) return;
+    // report 冷啟動需背景建置：ready=false 時退避重試（1s 起 ×1.5，上限 15s），ready 後快取並重繪。
+    // 切換週期時若已有請求在跑，只記下最新想要的 pdays，跑完自動接續抓新週期，不丟請求。
     if (state.report && state.reportDays === pdays) return;
+    if (reportInflight) { reportQueued = pdays; return; }
     reportInflight = true;
-    let delay = 1000;
+    let cur = pdays;
     try {
-      for (let i = 0; i < 10; i++) {
-        const j = await fetchJson("/api/report?days=" + pdays);
-        if (j && j.ready && j.report) { state.report = j.report; state.reportDays = pdays; break; }
-        await new Promise((r) => setTimeout(r, delay));
-        delay = Math.min(15000, delay * 1.5);
+      for (;;) {
+        let delay = 1000;
+        let done = false;
+        for (let i = 0; i < 10; i++) {
+          const j = await fetchJson("/api/report?days=" + cur);
+          if (j && j.ready && j.report) { state.report = j.report; state.reportDays = cur; done = true; break; }
+          await new Promise((r) => setTimeout(r, delay));
+          delay = Math.min(15000, delay * 1.5);
+        }
+        if (reportQueued != null && reportQueued !== cur) { cur = reportQueued; reportQueued = null; continue; }
+        break;
       }
     } catch { /* 下次切頁再試 */ } finally { reportInflight = false; }
     if (state.tab === "oc") render();
   }
 
-  async function fetchTab(tab) {
+  async function fetchTab(tab, ocDaysSnap) {
     if (tab === "mining") {
       const j = await fetchJson("/api/mining");
       if (!j.ok) throw new Error(j.error || "mining 失敗"); return j;
@@ -746,7 +754,8 @@ th.sorted{color:var(--text)}
       const j = await fetchJson("/api/trading");
       if (!j.ok) throw new Error(j.error || "trading 失敗"); return j;
     }
-    const j = await fetchJson("/api/ocstats?days=" + state.ocDays);
+    const wantDays = ocDaysSnap ?? state.ocDays;
+    const j = await fetchJson("/api/ocstats?days=" + wantDays);
     if (j && j.error) throw new Error(j.error);
     // 活躍熱圖固定用 90 天，背景抓一次快取（伺服器端 trend 有快取，不重複掃描）
     if (!state.data90 || Date.now() - (state.data90At || 0) > 60000) {
@@ -755,29 +764,45 @@ th.sorted{color:var(--text)}
     if (!state.quota || Date.now() - (state.quotaAt || 0) > 60000) {
       fetchJson("/api/openrouter-quota").then((q) => { state.quota = q; state.quotaAt = Date.now(); if (state.tab === "oc") render(); }).catch(() => {});
     }
-    pollReport(state.ocDays);
+    pollReport(wantDays);
     return j;
   }
 
   async function load(tab = state.tab, { silent = false } = {}) {
     // 每個分頁各自追蹤請求，互不阻塞：切到別頁不會再把請求丟掉。
+    // 同分頁連續切換（如快速點 1d→7d→30d）以最新請求為主：每次呼叫遞增序號，
+    // 舊請求回來時若序號已過期就丟棄，並在收尾時補跑被排隊的最新狀態，避免第二下被丟掉像「卡住」。
     state.inflight = state.inflight || {};
-    if (state.inflight[tab]) return;
+    state.reqSeq = state.reqSeq || {};
+    state.queued = state.queued || {};
+    const seq = (state.reqSeq[tab] = (state.reqSeq[tab] || 0) + 1);
+    if (state.inflight[tab]) { state.queued[tab] = { silent }; return; }
     state.inflight[tab] = true;
     state.loading = true;
     if (!silent) $("#refresh").classList.add("spin");
     if (tab === state.tab) { state.error = null; render(); }
+    const ocSnap = tab === "oc" ? state.ocDays : undefined;
     try {
-      const j = await fetchTab(tab);
+      const j = await fetchTab(tab, ocSnap);
+      if (seq !== state.reqSeq[tab]) return; // 已被更新的切換取代，丟棄舊資料
+      if (tab === "oc" && j && typeof j === "object") j.days = ocSnap;
       state.data[tab] = j;
       if (tab === state.tab) { state.updated = Date.now(); state.error = null; }
     } catch (e) {
-      if (tab === state.tab) state.error = e.message || String(e);
+      if (seq === state.reqSeq[tab] && tab === state.tab) state.error = e.message || String(e);
     } finally {
-      state.inflight[tab] = false;
-      state.loading = Object.keys(state.inflight).some((k) => state.inflight[k]);
-      if (!state.loading) $("#refresh").classList.remove("spin");
-      if (tab === state.tab) render();
+      if (seq === state.reqSeq[tab]) {
+        state.inflight[tab] = false;
+        state.loading = Object.keys(state.inflight).some((k) => state.inflight[k]);
+        if (!state.loading) $("#refresh").classList.remove("spin");
+        if (tab === state.tab) render();
+      }
+      if (state.queued[tab]) {
+        const q = state.queued[tab];
+        delete state.queued[tab];
+        state.inflight[tab] = false;
+        load(tab, q);
+      }
     }
   }
 

@@ -395,6 +395,9 @@ const ITHROTTLE_DELAY_MS = parseInt(process.env.OPENCODE_ITHROTTLE_DELAY_MS || '
 // and only ever READ here. `fromWorker` marks worker-supplied data, which is
 // always as fresh as the last worker round and therefore exempt from TOOLS_TTL.
 let toolsCache = null;
+// 依週期視窗的工具計數快取（startMs → {at, embedded, counts}）：單一 toolsCache 會被
+// 1/7/30 來回切換互相覆寫，每切一窗就重掃一次；多窗各留一份 60 秒內不重掃。
+const toolsWindowCache = new Map();
 let attrWorkerActive = false;
 const ATTR_WORKER = path.join(__dirname, 'attr-worker.js');
 const yieldToLoop = () => new Promise((r) => setImmediate(r));
@@ -925,32 +928,50 @@ function settleBundle(now, msg) {
   // Each build is ~25ms of pure in-memory work (no DB hit), and they run one
   // per tick so startup never blocks.
   prewarmReports();
+  prewarmWindowStats();
 }
 
 // Pure tool-count scan (no cache side effects) so the worker can run it.
+// SQL 端 GROUP BY 回傳工具彙總（舊寫法逐列回傳再 JS 聚合，列數可達十餘萬）。
 function scanToolCounts(startMs) {
   getDb(); // detectSchema must run before schema.embeddedTools is read
-  const rows = [];
-  const push = (rs) => { if (rs) for (const r of rs) rows.push(r); };
+  const counts = {};
+  const addGrouped = (rs) => {
+    if (!rs) return;
+    for (const row of rs) {
+      if (row.tool) counts[row.tool] = (counts[row.tool] || 0) + (Number(row.n) || 0);
+    }
+  };
   if (schema.embeddedTools) {
     // 遷移後的舊訊息：工具部件嵌在 session_message.data.content
-    push(dbQuery(`SELECT COALESCE(json_extract(je.value, '$.tool'), json_extract(je.value, '$.name')) AS tool FROM session_message sm, json_each(json_extract(sm.data, '$.content')) je WHERE json_extract(je.value, '$.type') = 'tool' ${startMs ? `AND sm.time_created >= ${startMs}` : ''};`));
-    push(dbQuery(`SELECT json_extract(p.data, '$.tool') AS tool FROM part p WHERE json_extract(p.data, '$.type') = 'tool' AND p.message_id NOT IN (SELECT id FROM session_message) ${startMs ? `AND p.time_updated >= ${startMs}` : ''};`));
+    addGrouped(dbQuery(`SELECT COALESCE(json_extract(je.value, '$.tool'), json_extract(je.value, '$.name')) AS tool, COUNT(*) AS n FROM session_message sm, json_each(json_extract(sm.data, '$.content')) je WHERE json_extract(je.value, '$.type') = 'tool' ${startMs ? `AND sm.time_created >= ${startMs}` : ''} GROUP BY tool;`));
+    addGrouped(dbQuery(`SELECT json_extract(p.data, '$.tool') AS tool, COUNT(*) AS n FROM part p WHERE json_extract(p.data, '$.type') = 'tool' AND NOT EXISTS (SELECT 1 FROM session_message sm WHERE sm.id = p.message_id) ${startMs ? `AND p.time_updated >= ${startMs}` : ''} GROUP BY tool;`));
     // V2 原生新訊息：session_message.content 為空，工具部件在 session_part（type='tool'，名稱在 data.name），與舊資料零重疊
-    push(dbQuery(`SELECT json_extract(data, '$.name') AS tool FROM session_part WHERE type = 'tool'${startMs ? ` AND time_updated >= ${startMs}` : ''};`));
+    addGrouped(dbQuery(`SELECT json_extract(data, '$.name') AS tool, COUNT(*) AS n FROM session_part WHERE type = 'tool'${startMs ? ` AND time_updated >= ${startMs}` : ''} GROUP BY tool;`));
   } else {
-    push(dbQuery(`SELECT json_extract(p.data, '$.tool') AS tool FROM part p WHERE json_extract(p.data, '$.type') = 'tool' ${startMs ? `AND p.time_updated >= ${startMs}` : ''};`));
-  }
-  const counts = {};
-  for (const row of rows) {
-    if (row.tool) counts[row.tool] = (counts[row.tool] || 0) + 1;
+    addGrouped(dbQuery(`SELECT json_extract(p.data, '$.tool') AS tool, COUNT(*) AS n FROM part p WHERE json_extract(p.data, '$.type') = 'tool' ${startMs ? `AND p.time_updated >= ${startMs}` : ''} GROUP BY tool;`));
   }
   return counts;
 }
 
 // Read side: prefer worker-supplied counts; NEVER scan inline while a worker
 // round is in flight (a few seconds of empty tools beats a frozen UI).
+// 全期（startMs=0）沿用 worker 寫入的單一 toolsCache；有視窗的查詢走 toolsWindowCache
+// 多窗快取，避免 1/7/30 來回切換時彼此覆寫、每次都重新 inline 掃描。
 function toolCountsFor(now, startMs) {
+  if (startMs) {
+    const hit = toolsWindowCache.get(startMs);
+    if (hit && hit.embedded === schema.embeddedTools && now - hit.at <= TOOLS_TTL) return hit.counts;
+    if (attrWorkerActive) return (hit && hit.counts) || {};
+    const counts = scanToolCounts(startMs);
+    toolsWindowCache.set(startMs, { at: now, embedded: schema.embeddedTools, counts });
+    if (toolsWindowCache.size > 24) {
+      for (const [k, v] of toolsWindowCache) {
+        if (now - v.at > TOOLS_TTL) toolsWindowCache.delete(k);
+      }
+    }
+    return counts;
+  }
   const hit = toolsCache;
   if (hit && hit.startMs === startMs && hit.embedded === schema.embeddedTools
       && (hit.fromWorker || now - hit.at <= TOOLS_TTL)) {
@@ -1545,6 +1566,39 @@ function prewarmReports() {
   });
 }
 
+// 視窗統計預熱：bundle 就緒後逐窗先算 1/7/30 填 windowStatsCache（含工具計數），
+// 使用者第一次切換週期就是記憶體命中，不必等 inline 掃描。settleBundle 時
+// attrWorkerActive 已歸 false，掃描不會拿到 worker 進行中的空結果；啟動載入
+// 磁碟快取時也會呼叫此函式（那條路徑通常不會啟動 worker、也不會走 settleBundle）。
+// 啟動路徑以 setImmediate 排程時，refreshAttrBundle() 可能已先啟動 worker，
+// 因此 worker 進行中不能直接放棄，必須延遲重試到掃描結束後再逐窗計算。
+let windowPrewarmScheduled = false;
+function prewarmWindowStats() {
+  if (windowPrewarmScheduled) return;
+  windowPrewarmScheduled = true;
+  setImmediate(() => {
+    const scopes = [1, 7, 30];
+    const warm = (i) => {
+      if (i >= scopes.length) {
+        windowPrewarmScheduled = false;
+        return;
+      }
+      if (attrWorkerActive) {
+        const retry = setTimeout(() => warm(i), 250);
+        if (retry.unref) retry.unref();
+        return;
+      }
+      try {
+        const snap = attrAllCache?.a?.builtAt || attrAllCache?.at || 0;
+        const w = getWindowedStats(scopes[i]);
+        if (w) windowStatsCache.set(scopes[i], { at: Date.now(), snap, val: w });
+      } catch (_) {}
+      setImmediate(() => warm(i + 1));
+    };
+    warm(0);
+  });
+}
+
 function refreshReport(days) {
   const key = String(days);
   const hit = reportCache[key];
@@ -1606,15 +1660,16 @@ const server = http.createServer(async (req, res) => {
     let data = state.data;
     let modelsTop = state.models;
     if (state.data && days !== -1 && days > 0) {
+      const snap = attrAllCache?.a?.builtAt || attrAllCache?.at || 0;
       const hit = windowStatsCache.get(days);
-      if (hit && Date.now() - hit.at < 60000) {
+      if (hit && hit.snap === snap && Date.now() - hit.at < 60000) {
         data = hit.val;
         modelsTop = hit.val.models;
       } else {
         try {
           const w = getWindowedStats(days);
-          if (w) {
-            windowStatsCache.set(days, { at: Date.now(), val: w });
+          if (w && (!attrWorkerActive || (w.tools && w.tools.length))) {
+            windowStatsCache.set(days, { at: Date.now(), snap, val: w });
             data = w;
             modelsTop = w.models;
           }
@@ -1909,6 +1964,9 @@ async function startServer() {
     // Reports for every scope are pure in-memory builds off the bundle: do them
     // now so the first scope click is a swap, not a build.
     prewarmReports();
+    // 磁碟快取存在時 refreshAttrBundle() 多半直接沿用舊 bundle、不會走 settleBundle，
+    // 因此視窗統計也必須在啟動時預熱，否則第一次切週期仍要 inline 計算約 0.5–1.3 秒。
+    prewarmWindowStats();
     // Spawn the fresh scan BEFORE the first refresh: while it is in flight the
     // request thread never runs the inline tool scan (toolCountsFor skips it).
     refreshAttrBundle();
