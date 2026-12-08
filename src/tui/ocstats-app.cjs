@@ -499,7 +499,7 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
         : h(
             "box",
             { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
-            ...modelsSorted.map((m) => {
+            ...modelsSorted.flatMap((m) => {
               // 單行固定寬度：名稱截齊、訊息數右對齊、花費收尾，整列用同一 text 節點畫，避免 flex 分欄錯位。
               // 名稱欄依可用寬度動態縮；wrapMode none 保底杜絕換行讓渲染錯位（長時間運行後亂碼的主因）。
               const mid = `${String(comma(m.messages)).padStart(8)} 訊息 `;
@@ -510,13 +510,17 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
               const barStr = barWModel ? hbar(m.cost || 0, maxModelCost, barWModel).trimEnd() : "";
               const nameW = Math.max(10, Math.min(56, innerW - 2 - vw(mid) - vw(costStr) - (barStr ? vw(barStr) + 1 : 0)));
               const name = padEndDisp(truncDisp(m.name, nameW), nameW);
-              return h(
-                "text",
-                { key: m.name, fg: C.text, wrapMode: "none", truncate: true },
-                `${name} ${mid}`,
-                h("span", { fg: C.yellow }, costStr),
-                ...(barStr ? [h("span", { fg: C.yellow }, ` ${barStr}`)] : [])
-              );
+              const subTxt = `  in ${big(m.input)} · out ${big(m.output)}${innerW >= 56 ? ` · 推理 ${big(m.reasoning)}` : ""}${innerW >= 70 ? ` · cache讀 ${big(m.cacheRead)} · cache寫 ${big(m.cacheWrite)} · ${m.speed != null ? m.speed.toFixed(1) : "—"} tok/s` : ""}`;
+              return [
+                h(
+                  "text",
+                  { key: m.name, fg: C.text, wrapMode: "none", truncate: true },
+                  `${name} ${mid}`,
+                  h("span", { fg: C.yellow }, costStr),
+                  ...(barStr ? [h("span", { fg: C.yellow }, ` ${barStr}`)] : [])
+                ),
+                h("text", { key: `${m.name}-d`, fg: C.dim, wrapMode: "none", truncate: true }, subTxt),
+              ];
             })
           )
     ),

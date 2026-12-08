@@ -631,13 +631,14 @@ th.sorted{color:var(--text)}
       <td class="r mono muted">${big(m.output)}</td>
       <td class="r mono muted">${big(m.reasoning)}</td>
       <td class="r mono muted">${big(m.cacheRead)}</td>
+      <td class="r mono muted">${big(m.cacheWrite)}</td>
       <td class="r mono">${usd(m.cost, 4)}<span class="minibar"><i style="width:${(m.cost / modelMax) * 100}%"></i></span></td>
       <td class="r mono muted">${share >= 0.05 ? pct(Math.min(100, share), 1) : share > 0 ? "&lt;0.1%" : "—"}</td>
       <td class="r mono muted">${m.speed != null ? m.speed.toFixed(1) : "—"}</td>
     </tr>`;
     }).join("");
     const mth = (label, key) => `<th class="r sortable${(state.sortKey || "cost") === key ? " sorted" : ""}" data-sort="${key}">${label}${(state.sortKey || "cost") === key ? ((state.sortDir || -1) < 0 ? " ▾" : " ▴") : ""}</th>`;
-    const modelTable = models.length ? `<table><thead><tr><th>模型</th>${mth("訊息", "messages")}${mth("Input", "input")}${mth("Output", "output")}${mth("Reasoning", "reasoning")}${mth("Cache 讀", "cacheRead")}${mth("花費", "cost")}${mth("佔比", "share")}${mth("tok/s", "speed")}</tr></thead><tbody>${modelRows}</tbody></table>` : empty("無模型資料");
+    const modelTable = models.length ? `<table><thead><tr><th>模型</th>${mth("訊息", "messages")}${mth("Input", "input")}${mth("Output", "output")}${mth("Reasoning", "reasoning")}${mth("Cache 讀", "cacheRead")}${mth("Cache 寫", "cacheWrite")}${mth("花費", "cost")}${mth("佔比", "share")}${mth("tok/s", "speed")}</tr></thead><tbody>${modelRows}</tbody></table>` : empty("無模型資料");
 
     const tokSegs = [["Input", c.input, "#38bdf8"], ["Output", c.output, "#c084fc"], ["Reasoning", c.reasoning, "#fbbf24"], ["Cache 讀", c.cacheRead, "#4ade80"], ["Cache 寫", c.cacheWrite, "#f87171"]].filter(([, v]) => v > 0);
     const tokBar = `<div class="tokbar">${tokSegs.map(([k, v, col]) => `<i style="width:${totalAll > 0 ? (v / totalAll) * 100 : 0}%;background:${col}" title="${k} ${big(v)}"></i>`).join("")}</div>`;
