@@ -145,6 +145,12 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
   const positions = hyper.positions || [];
   const acct = hyper.account || {};
   const fills = (hyper.fills || []).slice().sort((a, b) => (b.time || 0) - (a.time || 0));
+  // 每幣成交價序列（舊→新），給分帳列 sparkline 用
+  const pxByCoin = {};
+  for (const f of [...fills].reverse()) {
+    const px = parseFloat(f.px);
+    if (px > 0) (pxByCoin[f.coin] ||= []).push(px);
+  }
 
   // 捲動 ref 由 Root 傳入（UnifiedFrame 統一處理 PgDn/j/k 捲動鍵）；單獨渲染時用本地 ref
   const localSb = React.useRef(null);
@@ -265,16 +271,27 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
               "box",
               { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
               ...(stats.byCoin || []).map((c) => {
-                // 單列定寬（半寬面板）：幣種／筆數費用定寬、損益右對齊。
-                const coinW = Math.max(6, Math.min(14, halfW - 34));
-                const midW = Math.max(10, halfW - coinW - 14);
+                // 單列定寬（半寬面板）：幣種／筆數費用定寬、損益右對齊；寬度夠時尾段加該幣成交價 sparkline
+                const pxs = pxByCoin[c.coin] || [];
+                const showSpark = halfW >= 64 && pxs.length >= 2;
+                const spark = showSpark ? (() => {
+                  const mn = Math.min(...pxs), mx = Math.max(...pxs);
+                  const rg = mx - mn || mx * 0.02 || 1;
+                  const stride = Math.max(1, Math.ceil(pxs.length / 12));
+                  let sp = "";
+                  for (let i = 0; i < pxs.length; i += stride) sp += "▁▂▃▄▅▆▇█"[Math.min(7, Math.max(0, Math.floor(((pxs[i] - mn) / rg) * 8)))];
+                  return sp;
+                })() : "";
+                const coinW = Math.max(6, Math.min(14, halfW - 34 - (showSpark ? 13 : 0)));
+                const midW = Math.max(10, halfW - coinW - 14 - (showSpark ? 13 : 0));
                 const midTxt = `${c.fills} 筆 · 費 ${usd(c.fees)}`;
                 return h(
                   "text",
                   { key: c.coin, fg: C.text, wrapMode: "none", truncate: true },
                   `${padEndDisp(truncDisp(c.coin, coinW), coinW)} `,
                   h("span", { fg: C.dim }, `${padEndDisp(truncDisp(midTxt, midW), midW)} `),
-                  h("span", { fg: pnlColor(c.realized) }, String(usd(c.realized)).padStart(12))
+                  h("span", { fg: pnlColor(c.realized) }, String(usd(c.realized)).padStart(12)),
+                  ...(showSpark ? [h("span", { fg: pnlColor(pxs[pxs.length - 1] - pxs[0]) }, ` ${spark}`)] : [])
                 );
               })
             )

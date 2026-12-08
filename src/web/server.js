@@ -80,6 +80,17 @@ function sendJson(res, data, status = 200) {
 
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml" };
 
+// 短 TTL 快取：前端 10 秒刷新一輪、多分頁同時開時只打一次上游（失敗不快取）
+const apiCache = new Map();
+function cachedApi(key, ttlMs, producer) {
+  const hit = apiCache.get(key);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.promise;
+  const promise = (async () => producer())();
+  apiCache.set(key, { at: Date.now(), promise });
+  promise.catch(() => apiCache.delete(key));
+  return promise;
+}
+
 function serveStatic(res, file, isIndex = false) {
   fs.readFile(file, (err, data) => {
     if (err) {
@@ -101,11 +112,11 @@ const server = http.createServer(async (req, res) => {
   if (u === "/api/mining") {
     try {
       const q = new URL(req.url, "http://x").searchParams;
-      const snap = await fetchMining({
+      const snap = await cachedApi("mining:" + req.url, 5000, () => fetchMining({
         demo: q.get("demo") === "1",
         coin: q.get("coin") || undefined,
         threshold: q.get("threshold") ? parseFloat(q.get("threshold")) : undefined,
-      });
+      }));
       return sendJson(res, { ok: true, data: snap });
     } catch (e) {
       return sendJson(res, { ok: false, error: e.message }, 500);
@@ -115,8 +126,10 @@ const server = http.createServer(async (req, res) => {
   if (u === "/api/trading") {
     try {
       const q = new URL(req.url, "http://x").searchParams;
-      const mod = await import("../trading/api.mjs");
-      const snap = await mod.fetchAll({ hl: q.get("hl") || undefined, sol: q.get("sol") || undefined });
+      const snap = await cachedApi("trading:" + req.url, 5000, async () => {
+        const mod = await import("../trading/api.mjs");
+        return mod.fetchAll({ hl: q.get("hl") || undefined, sol: q.get("sol") || undefined });
+      });
       return sendJson(res, { ok: true, data: snap });
     } catch (e) {
       return sendJson(res, { ok: false, error: e.message }, 500);

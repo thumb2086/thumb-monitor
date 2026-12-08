@@ -159,6 +159,7 @@
   .temp.cool .bar>i{background:var(--trade)}
   .temp.warm .bar>i{background:var(--mine)}
   .temp.hot .bar>i{background:var(--neg)}
+  .spark{display:block}
 
   .feed{list-style:none; margin:0; padding:6px 0}
   .feed li{display:flex; align-items:center; gap:10px; padding:7px 14px; font-size:12.5px; border-bottom:1px solid rgba(255,255,255,.02)}
@@ -428,14 +429,30 @@ th.sorted{color:var(--text)}
       ? `<table><thead><tr><th>幣種</th><th>方向</th><th class="r">數量</th><th class="r">進場</th><th class="r">現價</th><th class="r">未實現</th><th class="r">清算</th><th class="r">槓桿</th></tr></thead><tbody>${posRows}</tbody></table>`
       : empty("目前無持倉");
 
-    const bc = byCoin.length ? byCoin.map((c) => `<tr>
+    const bc = byCoin.length ? byCoin.map((c) => {
+      // 每幣走勢：用該幣自己的成交價序列畫 sparkline（最近在右），標示近期漲跌與順逆風（只描述歷史，不預測方向）
+      const pxs = fills.filter((f) => f.coin === c.coin).sort((a, b) => (a.time || 0) - (b.time || 0)).map((f) => parseFloat(f.px)).filter((v) => v > 0);
+      let trendCell = '<span class="muted">—</span>';
+      if (pxs.length >= 2) {
+        const W = 96, H = 24, P = 2;
+        const mn = Math.min(...pxs), mx = Math.max(...pxs);
+        const rg = mx - mn || mx * 0.02 || 1;
+        const pts = pxs.map((v, i) => `${(P + (i * (W - P * 2)) / (pxs.length - 1)).toFixed(1)},${(H - P - ((v - mn) / rg) * (H - P * 2)).toFixed(1)}`).join(" ");
+        const pctChg = ((pxs[pxs.length - 1] - pxs[0]) / pxs[0]) * 100;
+        const col = pctChg >= 0 ? "#4ade80" : "#f87171";
+        const lab = c.realized > 0 && pctChg > 0 ? "順風" : c.realized < 0 && pctChg < 0 ? "逆風" : c.realized > 0 ? "回穩" : c.realized < 0 ? "偏弱" : "觀望";
+        trendCell = `<svg class="spark" viewBox="0 0 ${W} ${H}" width="96" height="24" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.6"/></svg><div class="mono muted" style="font-size:10.5px">${pctChg >= 0 ? "+" : ""}${pctChg.toFixed(1)}% · ${lab}</div>`;
+      }
+      return `<tr>
       <td class="coin">${esc(c.coin)}</td>
+      <td>${trendCell}</td>
       <td class="r mono">${nf(c.fills)}</td>
       <td class="r mono muted">${usd(c.fees, 3)}</td>
       <td class="r mono ${cls(c.realized)}">${sgn(c.realized, 3)}</td>
-    </tr>`).join("") : "";
+    </tr>`;
+    }).join("") : "";
     const bcTable = byCoin.length
-      ? `<table><thead><tr><th>標的</th><th class="r">成交</th><th class="r">手續</th><th class="r">已實現</th></tr></thead><tbody>${bc}</tbody></table>`
+      ? `<table><thead><tr><th>標的</th><th>走勢（你的成交價）</th><th class="r">成交</th><th class="r">手續</th><th class="r">已實現</th></tr></thead><tbody>${bc}</tbody></table>`
       : empty("無統計");
 
     const fillRows = fills.length ? [...fills].sort((a, b) => (b.time || 0) - (a.time || 0)).slice(0, 14).map((f) => {
