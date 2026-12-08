@@ -7,11 +7,11 @@
  *   - Mining / Trading：直連資料層（fetchMining / fetchAll）。
  *   - OC Stats：spawn 內嵌 oc-stats 服務，HTTP 取 /api/stats。
  *
- * 鍵盤：←/→ 或 Tab 切分頁、q 離開、r 立即重抓、Ctrl+C 複製滑鼠選取（無選取時離開）。
+ * 鍵盤：←/→ 或 Tab 切分頁、q 離開、r 立即重抓、Ctrl+C 或右鍵複製滑鼠選取（Ctrl+C 無選取時離開）。
  * 需 Bun 的 FFI（Node 24 無 --experimental-ffi）；由 src/index.js 以 bun 重啟後叫起。
  */
 
-import { createCliRenderer } from "@opentui/core";
+import { createCliRenderer, MouseButton } from "@opentui/core";
 import { createRoot, useKeyboard } from "@opentui/react";
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import { createRequire } from "node:module";
@@ -117,7 +117,7 @@ function TabBar({ active, copied }) {
   );
 }
 
-function Root({ opts, registerRefresh, tab, setTab, ocDays, ocSort, renderer, sbRefs, copied }) {
+function Root({ opts, registerRefresh, tab, setTab, ocDays, ocSort, renderer, sbRefs, copied, onRightClickCopy }) {
   const [data, setData] = useState({ mining: null, trading: null, oc: null, heat: null, quota: null, report: null });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -180,7 +180,17 @@ function Root({ opts, registerRefresh, tab, setTab, ocDays, ocSort, renderer, sb
 
   return h(
     "box",
-    { style: { flexGrow: 1, flexDirection: "column", backgroundColor: C.bg } },
+    {
+      style: { flexGrow: 1, flexDirection: "column", backgroundColor: C.bg },
+      // 右鍵複製：滑鼠選取後按右鍵即複製（與 Ctrl+C 共用 copySelection）；其他按鈕不攔截，維持選字/捲動
+      onMouseDown: (ev) => {
+        if (ev && ev.button === (MouseButton?.RIGHT ?? 2)) {
+          try { ev.preventDefault?.(); } catch (_) {}
+          try { ev.stopPropagation?.(); } catch (_) {}
+          onRightClickCopy?.();
+        }
+      },
+    },
     h(TabBar, { active: tab, copied }),
     panel
   );
@@ -190,7 +200,7 @@ export async function runUnified(opts = {}) {
   // 先接管所有輸出：TUI 畫面不容許任何字寫入終端（見 silenceConsoleToLog）
   silenceConsoleToLog();
   // useMouse 必須開啟：scrollbox 的滾輪捲動只在滑鼠開啟時才送得到（onMouseScroll）。
-  // 複製文字改用 Shift+拖曳選取（多數終端會繞過滑鼠捕獲做原生選字）或 OpenTUI 選取區再 Ctrl+C。
+  // 複製文字：滑鼠選取後按右鍵或 Ctrl+C（見 copySelection）；Shift+拖曳仍可用終端原生選字。
   const renderer = await createCliRenderer({ exitOnCtrlC: true, backgroundColor: C.bg, useMouse: true });
   // 同時啟動 Web 面板（預設 4868；--web=false 可關）。
   // OC 子服務全程只會有一個：有 Web 時由 Web server spawn、TUI client 連同一個 port；無 Web 時 client 自己 spawn。
@@ -232,6 +242,30 @@ export async function runUnified(opts = {}) {
 }
 
 /**
+ * 把目前滑鼠選取文字送進剪貼簿（OSC52 + Windows 宿主備援），成功回 true。
+ * Ctrl+C 與右鍵共用；無選取回 false。
+ */
+export function copySelection(renderer) {
+  try {
+    if (!renderer?.hasSelection) return false;
+    const sel = renderer.getSelection();
+    const txt = sel?.getSelectedText ? sel.getSelectedText() : sel?.text || "";
+    if (!txt) return false;
+    try { renderer.copyToClipboardOSC52?.(txt); } catch (_) {}
+    // Windows 宿主剪貼簿備援：文字經 stdin 餵入，避免引號轉義問題
+    try {
+      const ps = spawn("powershell.exe", ["-NoProfile", "-Command", "$input | Set-Clipboard"], { stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
+      ps.on("error", () => {});
+      if (ps.stdin) { ps.stdin.on("error", () => {}); ps.stdin.end(txt); }
+    } catch (_) {}
+    try { renderer.clearSelection(); } catch (_) {}
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/**
  * 統一介面根元件（module 層級，方便測試掛載）。
  * 分頁狀態放這裡，鍵盤回呼才拿得到 setTab（先前放在子元件造成 ReferenceError）。
  */
@@ -244,34 +278,19 @@ export function UnifiedFrame({ renderer, opts = {}, registerRefresh, getRefresh 
   tabRef.current = tab;
   // 每頁一個 scrollbox ref（PgDn/j/k 捲動整頁；ref 由各 app 掛到外層 scrollbox）
   const sbRefs = [useRef(null), useRef(null), useRef(null)];
+  // 複製目前選取並顯示提示（Ctrl+C 與右鍵共用）
+  const doCopy = () => {
+    if (!copySelection(renderer)) return false;
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+    return true;
+  };
   useKeyboard((key) => {
     const n = (key.name || "").toLowerCase();
     // 複製選取：有選取範圍時 Ctrl+C（或 Ctrl+Shift+C）先複製再清除；無選取才離開。
     // 終端選字由 OpenTUI 原生滑鼠選取處理（useMouse:true），這裡只負責把選取文字送進剪貼簿。
     if ((key.ctrl && n === "c") || (key.ctrl && key.shift && n === "c")) {
-      let copiedOk = false;
-      try {
-        if (renderer?.hasSelection) {
-          const sel = renderer.getSelection();
-          const txt = sel?.getSelectedText ? sel.getSelectedText() : sel?.text || "";
-          if (txt) {
-            try { renderer.copyToClipboardOSC52?.(txt); } catch (_) {}
-            // Windows 宿主剪貼簿備援：文字經 stdin 餵入，避免引號轉義問題
-            try {
-              const ps = spawn("powershell.exe", ["-NoProfile", "-Command", "$input | Set-Clipboard"], { stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
-              ps.on("error", () => {});
-              if (ps.stdin) { ps.stdin.on("error", () => {}); ps.stdin.end(txt); }
-            } catch (_) {}
-            try { renderer.clearSelection(); } catch (_) {}
-            copiedOk = true;
-          }
-        }
-      } catch (_) {}
-      if (copiedOk) {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1800);
-        return;
-      }
+      if (doCopy()) return;
       // 無選取：Ctrl+C 維持離開行為
       try { stopServer(); } catch (_) {}
       try { stopWeb(); } catch (_) {}
@@ -308,5 +327,5 @@ export function UnifiedFrame({ renderer, opts = {}, registerRefresh, getRefresh 
       sbRefs[tabRef.current]?.current?.scrollTo(1e9);
     }
   });
-  return h(Root, { opts, registerRefresh, tab, setTab, ocDays, ocSort, renderer, sbRefs, copied });
+  return h(Root, { opts, registerRefresh, tab, setTab, ocDays, ocSort, renderer, sbRefs, copied, onRightClickCopy: doCopy });
 }
