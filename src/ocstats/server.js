@@ -231,8 +231,13 @@ const trendPending = {};
 
 function cleanExpiredCache(cache, ttl) {
   const now = Date.now();
+  // 快取年齡以「產生時間」cachedAt 判讀（缺值時退回 generatedAt）：
+  // trend/report 的 generatedAt 是 bundle 建置時間，bundle 夠久沒重掃時，
+  // 剛產生的新鮮快取會立刻被判過期刪掉，畫面一閃就變「尚無資料」。
+  const tsOf = (e) => (e && (e.cachedAt || e.generatedAt)) || 0;
   for (const key of Object.keys(cache)) {
-    if (cache[key] && cache[key].generatedAt && now - cache[key].generatedAt > ttl) {
+    const ts = tsOf(cache[key]);
+    if (ts && now - ts > ttl) {
       delete cache[key];
     }
   }
@@ -241,7 +246,7 @@ function cleanExpiredCache(cache, ttl) {
   // oldest entries first.
   const keys = Object.keys(cache);
   if (keys.length > CACHE_MAX_KEYS) {
-    keys.sort((a, b) => (cache[a].generatedAt || 0) - (cache[b].generatedAt || 0));
+    keys.sort((a, b) => tsOf(cache[a]) - tsOf(cache[b]));
     for (const k of keys.slice(0, keys.length - CACHE_MAX_KEYS)) delete cache[k];
   }
 }
@@ -257,18 +262,38 @@ async function generateTrend(days) {
   // trend buckets and report periods structurally identical; any remaining
   // panel difference is only cache age (trend ??0s, report ??0min, both
   // timestamps shown in the UI).
-  const buckets = [];
-  const today = new Date();
-  for (let i = 0; i < days; i++) {
-    const d = new Date(today);
-    d.setDate(d.getDate() - i);
-    d.setHours(0, 0, 0, 0);
-    buckets.push(d);
-  }
   const a = getAttrAll();
   // bundle 還在背景 worker 掃描時不要算趨勢：attrAllCache 尚未就緒，
   // 直接回傳 null 讓 refreshTrend 不快取，下次請求再試（避免讀 null 拋錯）。
   if (!attrAllCache) return null;
+  const buckets = [];
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  if (days > 0) {
+    for (let i = 0; i < days; i++) {
+      const d = new Date(today);
+      d.setDate(d.getDate() - i);
+      buckets.push(d);
+    }
+  } else {
+    // 全部週期（days=-1）：從最早有資料那天算到今天。
+    // 原寫法迴圈條件 i < days（-1）直接不跑、bucket 為空陣列，
+    // all 週期永遠顯示「尚無趨勢資料」。
+    // 過濾 2000 年前的鍵：perDay 有 1970-01-01 殘影（缺時間戳的 session，input=0），
+    // 會讓 all 趨勢回溯到 1970 年。
+    const keys = Object.keys(a.perDay || {}).filter((k) => k >= "2000-01-01").sort();
+    if (!keys.length) {
+      buckets.push(new Date(today));
+    } else {
+      const start = dateOfKey(keys[0]);
+      const d = new Date(today);
+      let guard = 0;
+      while (d >= start && guard++ < 3660) {
+        buckets.push(new Date(d));
+        d.setDate(d.getDate() - 1);
+      }
+    }
+  }
   const at = (b, f) => {
     const D = a.perDay[localDayKey(b)];
     return D ? D[f] : 0;
@@ -280,6 +305,7 @@ async function generateTrend(days) {
 
   return {
     generatedAt: attrAllCache.at, // attribution build time, not response time
+    cachedAt: Date.now(), // 快取產生時間（新鮮度與清理判讀用，與資料時間分開）
     step: 1,
     labels: buckets.map((b) => (b.getMonth() + 1) + '/' + b.getDate()),
     dates: buckets.map((b) => b.toISOString().slice(0, 10)),
@@ -295,7 +321,7 @@ async function generateTrend(days) {
 function refreshTrend(days) {
   const key = String(days);
   const hit = trendCache[key];
-  const fresh = hit && Date.now() - hit.generatedAt < TREND_MS;
+  const fresh = hit && Date.now() - (hit.cachedAt || hit.generatedAt) < TREND_MS;
   if (fresh) return { trend: hit, pending: null };
   let pending = trendPending[key];
   if (!pending) {
@@ -1675,6 +1701,7 @@ function buildReportFromDb(days) {
     sessions: pSessionRows,
     priceAsOf: statsR.cost.priceAsOf,
     generatedAt: aNow, // bundle build time (consistent with period bucket boundaries)
+    cachedAt: Date.now(), // 快取產生時間（新鮮度判讀用，與資料時間分開）
   };
 }
 
@@ -1729,7 +1756,7 @@ function prewarmWindowStats() {
 function refreshReport(days) {
   const key = String(days);
   const hit = reportCache[key];
-  const fresh = hit && Date.now() - hit.generatedAt < REPORT_TTL;
+  const fresh = hit && Date.now() - (hit.cachedAt || hit.generatedAt) < REPORT_TTL;
   if (fresh) return { report: hit, ready: true };
   // Never build a report from a missing bundle: an all-zero report would sit in
   // the 10-minute cache and blank the whole dashboard until it expires.
@@ -2126,7 +2153,7 @@ function initOcService() {
         if (r && r.stats && r.stats.ok) reportCache[String(d)] = r;
       } catch (_) {}
     }
-    for (const d of [1, 7, 30, 90]) {
+    for (const d of [1, 7, 30, 90, -1]) {
       try {
         const t = await generateTrend(d);
         if (t) trendCache[String(d)] = t;
