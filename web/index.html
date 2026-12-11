@@ -315,6 +315,19 @@ th.sorted{color:var(--text)}
       ? `<table><thead><tr><th>#</th><th>顯卡</th><th class="r">溫度</th><th class="r">功耗</th><th class="r">風扇</th><th class="r">使用率</th><th class="r">算力</th><th class="r">顯存</th></tr></thead><tbody>${gpuRows}</tbody></table>`
       : empty("未偵測到 GPU（需 nvidia-smi）");
 
+    // 出金預估時間：剩餘門檻 ÷ 每日收益速率（速率來源 24h 實績 / 7d 平均 / ratio 推估）
+    const fmtEta = (eta) => {
+      if (!eta || eta.status === "unknown") return `<span class="muted">—</span>`;
+      if (eta.status === "ready") return `<span class="up">已達門檻</span>`;
+      if (eta.status === "never") return `<span class="muted">無收益</span>`;
+      const d = eta.etaDays;
+      if (d == null || !Number.isFinite(d)) return `<span class="muted">—</span>`;
+      const days = d >= 30 ? `${Math.round(d)} 天` : d >= 1 ? `${Math.floor(d)} 天` : `${Math.max(1, Math.ceil(d * 24))} 小時`;
+      const dt = eta.etaAt ? new Date(eta.etaAt) : null;
+      const ds = dt ? `${String(dt.getMonth() + 1).padStart(2, "0")}/${String(dt.getDate()).padStart(2, "0")}` : "";
+      const src = eta.source ? ` <span class="muted">${esc(eta.source)}</span>` : "";
+      return `<span class="mono" title="${dt ? esc(dt.toLocaleString()) : ""}">約 ${days}${ds ? ` · ${ds}` : ""}</span>${src}`;
+    };
     const assets = (s.assets || []).map((a) => {
       const amt = parseFloat(a.amount || "0");
       const min = parseFloat(a.threshold ?? a.min_withdrawal_threshold ?? "0");
@@ -328,12 +341,13 @@ th.sorted{color:var(--text)}
         <td class="r mono">${nf(amt, 6)}</td>
         <td class="r mono muted">${min ? nf(min, 4) : "—"}</td>
         <td class="r" style="width:34%"><div class="rowmeter"><span class="bar"><i style="width:${pr}%;--bar:var(--mine)"></i></span><span class="mono muted">${pct(pr, 0)}</span></div></td>
+        <td class="r">${fmtEta(a.withdrawEta)}</td>
         <td class="r mono muted">${a.reward_ratio ? pct(parseFloat(a.reward_ratio) * 100, 0) : "—"}</td>
       </tr>`;
     }).join("");
     const assetPanel = panel("資產 / 出金進度",
       p.workersTotal != null ? `${p.workersOnline}/${p.workersTotal} workers` : "",
-      (s.assets && s.assets.length) ? `<table><thead><tr><th>幣種</th><th class="r">數量</th><th class="r">門檻</th><th class="r">進度</th><th class="r">獎勵比</th></tr></thead><tbody>${assets}</tbody></table>` : empty("無資產資料（需 unMineable 憑證）"));
+      (s.assets && s.assets.length) ? `<table><thead><tr><th>幣種</th><th class="r">數量</th><th class="r">門檻</th><th class="r">進度</th><th class="r">出金預估</th><th class="r">獎勵比</th></tr></thead><tbody>${assets}</tbody></table>` : empty("無資產資料（需 unMineable 憑證）"));
 
     // 事件有兩種回傳形狀：demo 的 {events:[...]}、unMineable 的 {list:[{event,data:{coins}}],count}。
     // 且 reward 事件本身不帶金額，只有真的出金具備 data.coins。

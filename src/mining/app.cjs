@@ -41,6 +41,16 @@ function clock(ts) {
   const p = (x) => String(x).padStart(2, "0");
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
+// 出金預估時間短格式：回 {text, fg}，供資產列尾段顯示。
+function fmtWithdrawEta(eta) {
+  if (!eta || eta.status === "unknown") return { text: "ETA —", fg: C.dim };
+  if (eta.status === "ready") return { text: "ETA 已達門檻", fg: C.green };
+  if (eta.status === "never") return { text: "ETA 無收益", fg: C.dim };
+  const d = eta.etaDays;
+  if (d == null || !Number.isFinite(d)) return { text: "ETA —", fg: C.dim };
+  const txt = d >= 30 ? `約 ${Math.round(d)} 天` : d >= 1 ? `約 ${Math.floor(d)} 天` : `約 ${Math.max(1, Math.ceil(d * 24))} 小時`;
+  return { text: `ETA ${txt}`, fg: C.cyan };
+}
 function tempColor(t) {
   if (t == null || !Number.isFinite(t)) return C.dim;
   if (t >= 78) return C.red;
@@ -336,7 +346,12 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
               // 門檻欄依可用寬度動態縮（餘額數字串過長時先截成 6 位小數），wrapMode none 保底防換行錯位。
               const amtStr = String(a.amount ?? "").length > 12 ? num(amt, 6) : String(a.amount ?? "—");
               const balSeg = `餘額 ${amtStr}${minAmt > 0 ? ` (${((amt / minAmt) * 100).toFixed(0)}%)` : ""}`;
-              const thrW = Math.max(8, innerW - 17 - 13 - vw(balSeg));
+              const etaFmt = fmtWithdrawEta(a.withdrawEta);
+              // 寬度不足時 ETA 改放下一行（同行會把門檻/餘額段擠出畫面，56 格測試即此案例）；
+              // 無預估資料（unknown）窄寬時不顯示子行，避免每列多一空行。
+              const etaInline = innerW >= 64;
+              const etaSeg = etaInline ? ` · ${etaFmt.text}` : "";
+              const thrW = Math.max(8, innerW - 17 - 13 - vw(balSeg) - vw(etaSeg));
               const coinSeg = padEndDisp(a.main ? `${a.coin} 主幣` : a.coin, 16);
               const ratioSeg = padEndDisp(`比例 ${a.reward_ratio != null ? (parseFloat(a.reward_ratio) * 100).toFixed(0) + "%" : "—"}`, 11);
               const thrSeg = padEndDisp(truncDisp(`門檻 ${minAmt > 0 ? minAmt : "—"}${net}${auto}`, thrW), thrW);
@@ -346,9 +361,19 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
                   { key: a.coin, fg: C.text, wrapMode: "none", truncate: true },
                   `${coinSeg} `,
                   h("span", { fg: C.dim }, `${ratioSeg} ${thrSeg} `),
-                  h("span", { fg: C.green }, balSeg)
+                  h("span", { fg: C.green }, balSeg),
+                  h("span", { fg: etaFmt.fg }, etaSeg)
                 ),
               ];
+              if (!etaInline && a.withdrawEta && a.withdrawEta.status !== "unknown") {
+                rows.push(
+                  h(
+                    "text",
+                    { key: `${a.coin}-eta`, fg: etaFmt.fg, wrapMode: "none", truncate: true },
+                    `  ${etaFmt.text}`
+                  )
+                );
+              }
               // 主幣（DOGE）獎勵/Workers 直接併在資產表主幣列下方，和其他幣同一張表，不再獨立一塊面板
               if (a.main) {
                 rows.push(

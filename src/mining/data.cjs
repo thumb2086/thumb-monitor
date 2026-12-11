@@ -75,6 +75,52 @@ function demoMiner(coin) {
 }
 
 /**
+ * 出金收益速率（每天入帳量）：優先該幣 stats 的 past_24h 實績，24h 為 0 時退回 past_7d 平均。
+ * source: "24h" | "7d" | null（拿不到速率）
+ */
+function withdrawRatePerDay(stats) {
+  if (!stats || !stats.rewarded) return { rate: 0, source: null };
+  const r24 = parseFloat(stats.rewarded.past_24h || "0");
+  if (r24 > 0) return { rate: r24, source: "24h" };
+  const r7 = parseFloat(stats.rewarded.past_7d || "0");
+  if (r7 > 0) return { rate: r7 / 7, source: "7d" };
+  return { rate: 0, source: null };
+}
+
+/**
+ * 出金預估時間：剩餘門檻 ÷ 每日收益速率。
+ * 速率取不到時用主幣 24h 實績 ×（該幣獎勵比例 ÷ 主幣獎勵比例）推估（source="ratio"）。
+ * status: ready 已達門檻 | estimating 推估中 | never 速率為 0（暫無入帳）| unknown 門檻未知。
+ */
+function computeWithdrawEta(asset, ctx = {}) {
+  const now = ctx.now || Date.now();
+  const balance = parseFloat(asset?.amount ?? asset?.balance ?? "0") || 0;
+  const threshold = parseFloat(asset?.threshold ?? asset?.min_withdrawal_threshold ?? "0") || 0;
+  let { rate, source } = withdrawRatePerDay(ctx.statsByCoin?.[asset?.coin]);
+  if (!(rate > 0) && ctx.mainStats && asset?.coin !== ctx.mainCoin) {
+    const mainRate = parseFloat(ctx.mainStats.rewarded?.past_24h || "0");
+    const ratio = parseFloat(asset?.reward_ratio ?? "0") || 0;
+    const mainRatio = parseFloat(ctx.mainRatio ?? "0") || 0;
+    if (mainRate > 0 && ratio > 0 && mainRatio > 0) {
+      rate = (mainRate * ratio) / mainRatio;
+      source = "ratio";
+    }
+  }
+  if (!(threshold > 0)) {
+    return { status: "unknown", remaining: null, ratePerDay: rate || null, etaDays: null, etaAt: null, source };
+  }
+  const remaining = Math.max(0, threshold - balance);
+  if (remaining <= 0) {
+    return { status: "ready", remaining: 0, ratePerDay: rate || null, etaDays: 0, etaAt: now, source };
+  }
+  if (!(rate > 0)) {
+    return { status: "never", remaining, ratePerDay: 0, etaDays: null, etaAt: null, source };
+  }
+  const etaDays = remaining / rate;
+  return { status: "estimating", remaining, ratePerDay: rate, etaDays, etaAt: now + etaDays * 86400000, source };
+}
+
+/**
  * 抓一次挖礦快照。
  * @param {object} opts
  * @param {boolean} opts.demo
@@ -148,6 +194,7 @@ async function fetchMining(opts = {}) {
   let pool = {};
   let events = null;
   let assets = null;
+  let etaCtx = null;
   if (demo) {
     pool = {
       balance: 24.28 + (Date.now() % 1000000) / 100000000,
@@ -167,6 +214,12 @@ async function fetchMining(opts = {}) {
         { type: "reward", timestamp: Math.floor((Date.now() - 10 * 60 * 1000) / 1000), amount: 0.04623057, coin },
       ],
     };
+    etaCtx = {
+      statsByCoin: { [coin]: { rewarded: { past_24h: String(pool.rewarded24h), past_7d: String(pool.rewarded7d) } } },
+      mainStats: { rewarded: { past_24h: String(pool.rewarded24h) } },
+      mainCoin: coin,
+      mainRatio: parseFloat(assets[0]?.reward_ratio || "0") || 0,
+    };
   } else if (creds) {
     const mainWdPromise = getWithdrawSettings(creds, coin).catch(() => null);
     const asPromise = getAssets(creds).catch(() => null);
@@ -176,6 +229,14 @@ async function fetchMining(opts = {}) {
       Promise.all(
         [...new Set((as0 || []).map((a) => a.coin).filter((c) => c !== coin))].map((c) =>
           getWithdrawSettings(creds, c).catch(() => null)
+        )
+      )
+    );
+    // 每幣收益速率（出金預估用）：與出金設定並行抓各幣 stats 的 rewarded 實績
+    const statsOthersPromise = asPromise.then((as0) =>
+      Promise.all(
+        [...new Set((as0 || []).map((a) => a.coin).filter((c) => c !== coin))].map((c) =>
+          getCoinStats(creds, c).catch(() => null)
         )
       )
     );
@@ -190,6 +251,11 @@ async function fetchMining(opts = {}) {
     // 實際套用要看 /assets/{coin}/withdraw/address 的 payment_threshold。
     const liveCoins = [...new Set((as || []).map((a) => a.coin).filter((c) => c !== coin))];
     const wds = await othersPromise;
+    const otherStats = await statsOthersPromise;
+    const statsByCoin = { [coin]: stats || null };
+    liveCoins.forEach((c, i) => {
+      if (otherStats[i]) statsByCoin[c] = otherStats[i];
+    });
     const withdrawByCoin = {};
     const mainWd = await mainWdPromise;
     if (mainWd) withdrawByCoin[coin] = mainWd;
@@ -213,11 +279,12 @@ async function fetchMining(opts = {}) {
     // 每幣只有一個出金門檻（已存地址的 payment_threshold）；主幣 DOGE 比照
     // 其他幣併入同一張資產表，不在礦池面板另外顯示一條獨立進度。
     const dogeW = withdrawByCoin[coin];
+    const mainRaw = (as || []).find((a) => a.coin === coin);
     assets = [
       {
         coin,
         amount: String(stats ? stats.balance || "0" : "0"),
-        reward_ratio: null,
+        reward_ratio: mainRaw?.reward_ratio ?? null,
         is_active: true,
         main: true,
         threshold: liveThreshold || threshold,
@@ -237,10 +304,20 @@ async function fetchMining(opts = {}) {
           };
         }),
     ];
+    etaCtx = {
+      statsByCoin,
+      mainStats: stats,
+      mainCoin: coin,
+      mainRatio: parseFloat(mainRaw?.reward_ratio || "0") || 0,
+    };
     if (workers && Array.isArray(workers.workers)) {
       pool.workersOnline = workers.workers.filter((w) => w.online).length;
       pool.workersTotal = workers.workers.length;
     }
+  }
+  // 出金預估時間：每幣各算一份掛在 asset.withdrawEta（剩餘門檻 ÷ 每日收益速率）
+  if (etaCtx && Array.isArray(assets)) {
+    assets = assets.map((a) => ({ ...a, withdrawEta: computeWithdrawEta(a, etaCtx) }));
   }
   return { pool, events, assets };
   })();
@@ -307,4 +384,4 @@ async function fetchMining(opts = {}) {
   };
 }
 
-module.exports = { fetchMining };
+module.exports = { fetchMining, computeWithdrawEta, withdrawRatePerDay };
