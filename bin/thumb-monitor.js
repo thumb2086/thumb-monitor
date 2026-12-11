@@ -100,7 +100,7 @@ Options:
   --interval <秒>        更新間隔，預設 10
   --hl <0x..>            Hyperliquid 帳戶地址（預設你的 Phantom EVM）
   --sol <address>        Solana 錢包地址（預設你的 Phantom）
-  --port <n>             Web 連線埠（預設 4868，或 THUMB_MONITOR_PORT）
+  --port <n>             Web 偏好連線埠（預設 4868，或 THUMB_MONITOR_PORT；被占用或被 Windows 保留時自動往後找可用埠，實際網址見啟動訊息）
   --oc-days <1|7|30|-1>  OC Stats 天數，預設 7
   --pool-port <n>        check-pool 測試的 TCP 埠，預設 3333
   -h, --help             本說明

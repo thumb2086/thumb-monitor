@@ -6,7 +6,7 @@
 |---|---|---|
 | **Mining** | 本機 GPU（nvidia-smi）、SRBMiner/XMRig 本地 API、unMineable、Pearl 網路 | 算力、GPU 溫度/功耗/時脈、接受/拒絕 shares、池餘額與出金門檻、資產 |
 | **Trading** | Hyperliquid 公開 API、Solana RPC + Jupiter 價格 | 帳戶淨值、持倉與未實現損益、歷史勝率/已實現/手續/爆倉、Solana 現貨 |
-| **OC Stats** | opencode.db（內嵌 opencode-statboard 子服務） | sessions/messages、Token 用量、花費、省下估算、各模型成本排行 |
+| **OC Stats** | opencode.db（monitor 原生資料層） | sessions/messages、Token 用量、花費、省下估算、各模型成本排行 |
 
 唯讀監控：**不持私鑰、不下單、不轉帳**。所有資料都是抓來看，沒有任何寫入交易或鏈上動作的程式碼。
 
@@ -66,13 +66,15 @@ minmon check-pool       # 測試各地區 stratum 端點、推薦最快的
 
 Web 面板頂部分頁可切 Mining / Trading / OC Stats，點擊或 `←`/`→` 都行，每 10 秒自動更新；OC 頁含每日 Sessions 趨勢圖、Cache 命中率；Mining 的 GPU 表含使用率欄。
 
+埠說明：Web 偏好連線埠 4868，但只綁 `127.0.0.1`。若偏好埠被占用，或落在 Windows 保留範圍（例如 Hyper-V 保留的 4847–4946，4868 就在其中，會回 EACCES 而非「已被占用」），啟動時會自動往後找可用埠，並在啟動訊息印出實際網址以該網址為準。
+
 ---
 
 ## 資料源與隱私
 
 - **Mining**：`nvidia-smi`、SRBMiner（預設 :60130）/XMRig（:60070）本地 API、unMineable API（憑證可從 env / 設定檔讀取，唯讀查詢）、Pearl 公開端點。
 - **Trading**：Hyperliquid `api.hyperliquid.xyz/info`（公開）、Solana 主網 RPC（公開）+ Jupiter 價格（公開）。只讀地址的公開鏈上資料，不需要私鑰。
-- **OC Stats**：本機 opencode 的 `opencode.db`（唯讀、WAL 模式），由內嵌的 opencode-statboard 子服務掃描。
+- **OC Stats**：本機 opencode 的 `opencode.db`（唯讀、WAL 模式），由 monitor 內建的 OC Stats 資料層（`src/ocstats`）掃描。它與 Web 面板同行程運行，不再另開子服務或第二個埠，獨立的 opencode-statboard（oc-stats）專案已不需要。
 
 環境變數：
 

@@ -1,8 +1,0 @@
-{
-  "name": "thumb-monitor-ocstats",
-  "version": "2.10.48",
-  "description": "oc-stats 資料/服務核心（供 thumb-monitor 內嵌，獨立版本沿用 opencode-statboard）",
-  "main": "server.js",
-  "license": "MIT",
-  "private": true
-}

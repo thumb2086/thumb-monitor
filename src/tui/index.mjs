@@ -5,7 +5,7 @@
  *
  * 單一 minmon 指令、頂部分頁：[Mining] [Trading] [OC Stats]。
  *   - Mining / Trading：直連資料層（fetchMining / fetchAll）。
- *   - OC Stats：spawn 內嵌 oc-stats 服務，HTTP 取 /api/stats。
+ *   - OC Stats：經 monitor 自己的 Web 埠（或 --no-web 時的 loopback）原生取 /api/stats。
  *
  * 鍵盤：←/→ 或 Tab 切分頁、q 離開、r 立即重抓、Ctrl+C 或右鍵複製滑鼠選取（Ctrl+C 無選取時離開）。
  * 需 Bun 的 FFI（Node 24 無 --experimental-ffi）；由 src/index.js 以 bun 重啟後叫起。
@@ -23,23 +23,50 @@ import { fileURLToPath } from "node:url";
 
 import { fetchAll } from "../trading/api.mjs";
 import { fetchStats, fetchQuota, fetchReport, stopServer } from "../ocstats/client.mjs";
+import portutil from "../portutil.cjs";
 import { App as MiningApp, h } from "../mining/app.cjs";
 import { App as TradingApp } from "../trading/app.cjs";
 import { App as OcApp } from "./ocstats-app.cjs";
 
 const require = createRequire(import.meta.url);
+const { findFreePort } = portutil;
 const VERSION = require("../../package.json").version;
 const { fetchMining } = require("../mining/data.cjs");
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
-// TUI 啟動時同時起 Web 面板（免額外引數）。port 由 opts.webPort / --web-port / 預設 4868。
+// TUI 啟動時同時起 Web 面板（免額外引數）。port 由 opts.webPort / --web-port / 預設 4868，
+// 實際綁定前先由 runUnified 探得可用埠（躲開被占用的埠與 Windows 保留範圍）。
 let webChild = null;
+
+/** Web 行程執行檔：Web 是純 Node 設計，用 Node 跑（TUI 本身才需要 Bun 的 FFI）。 */
+function resolveNodeExe() {
+  if (process.env.THUMB_MONITOR_NODE) return process.env.THUMB_MONITOR_NODE;
+  const known = "C:\\Program Files\\nodejs\\node.exe";
+  try { if (fs.existsSync(known)) return known; } catch (_) {}
+  const base = path.basename(process.execPath || "").toLowerCase();
+  if (base && !base.startsWith("bun")) return process.execPath;
+  return "node";
+}
+
+/** 開 log 檔案的 append fd；開不了就退回 ignore，絕不讓 log 寫入弄壞 TUI 畫面。 */
+function openLogFd(name) {
+  try {
+    const dir = path.join(os.homedir(), ".thumb-monitor", "logs");
+    fs.mkdirSync(dir, { recursive: true });
+    return fs.openSync(path.join(dir, name), "a");
+  } catch (_) {
+    return "ignore";
+  }
+}
+
 function startWeb(port) {
   if (webChild) return;
   try {
-    webChild = spawn(process.execPath, [path.join(HERE, "..", "web", "server.js")], {
+    const outFd = openLogFd("web.log");
+    const errFd = outFd === "ignore" ? "ignore" : openLogFd("web.log");
+    webChild = spawn(resolveNodeExe(), [path.join(HERE, "..", "web", "server.js")], {
       env: { ...process.env, THUMB_MONITOR_PORT: String(port) },
-      stdio: "ignore",
+      stdio: ["ignore", outFd, errFd],
       windowsHide: true,
     });
     webChild.on("error", () => {});
@@ -208,16 +235,17 @@ export async function runUnified(opts = {}) {
   // useMouse 必須開啟：scrollbox 的滾輪捲動只在滑鼠開啟時才送得到（onMouseScroll）。
   // 複製文字：滑鼠選取後按右鍵或 Ctrl+C（見 copySelection）；Shift+拖曳仍可用終端原生選字。
   const renderer = await createCliRenderer({ exitOnCtrlC: true, backgroundColor: C.bg, useMouse: true });
-  // 同時啟動 Web 面板（預設 4868；--web=false 可關）。
-  // OC 子服務全程只會有一個：有 Web 時由 Web server spawn、TUI client 連同一個 port；無 Web 時 client 自己 spawn。
-  const webPort = Number(opts.webPort) || 4868;
+  // 同時啟動 Web 面板（偏好 4868；--web=false 可關）。
+  // 先探得真正可用的埠再啟動：4868 可能被占用或落在 Windows 保留範圍（4847–4946）整段綁不上。
+  // OC 資料層由 Web 行程原生持有（同一埠的 /api/*），client 連這個埠即可；
+  // --no-web 時 client 改在 TUI 行程內起 loopback 原生入口，資料層仍只初始化一次。
+  const preferredWebPort = Number(opts.webPort) || 4868;
   if (opts.web !== false) {
-    process.env.THUMB_MONITOR_OC_PORT = String(webPort + 1);
-    process.env.THUMB_MONITOR_OC_EXTERNAL = "1";
-    startWeb(webPort);
+    const actualWebPort = await findFreePort(preferredWebPort);
+    process.env.THUMB_MONITOR_WEB_PORT = String(actualWebPort);
+    startWeb(actualWebPort);
   } else {
-    delete process.env.THUMB_MONITOR_OC_EXTERNAL;
-    process.env.THUMB_MONITOR_OC_PORT = String(4900 + Math.floor(Math.random() * 90));
+    delete process.env.THUMB_MONITOR_WEB_PORT;
   }
   // 預熱其他分頁的資料源（不等待結果）：先建立上游連線、拉起 OC 子服務，
   // 切到 Trading／OC 分頁時就不用等冷連線與子服務啟動。

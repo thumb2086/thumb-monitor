@@ -1,23 +1,24 @@
-// oc-stats 客戶端：確保內嵌的 oc-stats 服務在跑，並向它要 /api/stats。
-// 挖礦/交易直連資料層；OC Stats 走 HTTP（掃描需 worker，放在子行程裡跑）。
+// oc-stats 客戶端（原生版）：不再 spawn 任何子行程，也沒有第二個 OC 埠。
+// 兩種走法都連到 monitor 自己的東西：
+//   1. TUI 已啟動 Web 面板時（THUMB_MONITOR_WEB_PORT 有值，由 TUI 先探得可用埠）：
+//      直接連 Web 伺服器的埠，其 /api/* 由 Web 行程內的 OC 資料層原生處理。
+//   2. TUI 用 --no-web 時：在本行程內起一個 loopback HTTP 入口掛載同一個
+//      OC 處理器（只綁 127.0.0.1 探得的可用埠），資料層一樣只初始化一次。
 
-import { spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
-import fs from "node:fs";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const SERVER = path.join(HERE, "server.js");
+import portutil from "../portutil.cjs";
 
-let child = null;
-let port = null;
+const require = createRequire(import.meta.url);
+const { findFreePort } = portutil;
 
-function pickPort() {
-  return 4900 + Math.floor(Math.random() * 90); // 4900–4989 避免撞 4868
-}
+let basePort = null;
+let loopbackServer = null;
+let loopbackPromise = null;
 
-/** 啟動 oc-stats 子行程（只一次），等它開始回應。 */
-async function waitDbInfo(p, timeoutMs = 15000) {
+/** 等待目標埠的 /api/db-info 可回應（Web 行程或 loopback 都走同一支端點）。 */
+async function waitDbInfo(p, timeoutMs = 20000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
@@ -30,31 +31,49 @@ async function waitDbInfo(p, timeoutMs = 15000) {
 }
 
 /**
- * 確保共用的 oc-stats 子服務在跑（只一次）。
- * THUMB_MONITOR_OC_PORT 有設時用那個 port；THUMB_MONITOR_OC_EXTERNAL=1 表示子服務由 Web server 持有，
- * 這裡只連線等待、不 spawn 第二個（舊寫法 TUI 與 Web 各 spawn 一個、兩顆程序同時全量掃同一顆 DB）。
+ * 確保 OC 資料入口可用（只初始化一次）。
+ * 有 THUMB_MONITOR_WEB_PORT 時只等待 Web 行程，不在 TUI 行程重複初始化資料層
+ * （避免兩顆行程對同一顆 DB 各掃一輪）；沒有時在本行程起 loopback 原生入口。
  */
 export async function ensureServer() {
-  if (child && port) return port;
-  const envPort = parseInt(process.env.THUMB_MONITOR_OC_PORT || "", 10);
-  if (envPort > 0 && process.env.THUMB_MONITOR_OC_EXTERNAL === "1") {
-    port = envPort;
-    if (await waitDbInfo(port)) return port;
-    throw new Error("oc-stats 服務未就緒（共用連接埠 " + port + "）");
+  if (basePort) return basePort;
+  const webPort = parseInt(process.env.THUMB_MONITOR_WEB_PORT || "", 10);
+  if (webPort > 0) {
+    if (await waitDbInfo(webPort)) {
+      basePort = webPort;
+      return basePort;
+    }
+    throw new Error("monitor Web 服務未就緒（埠 " + webPort + "）");
   }
-  port = envPort > 0 ? envPort : pickPort();
-  const proc = spawn(process.execPath, [SERVER], {
-    env: { ...process.env, OC_PORT: String(port) },
-    stdio: "ignore",
-    windowsHide: true,
-  });
-  child = proc;
-  proc.on("error", () => {});
-  proc.on("exit", () => {
-    if (child === proc) { child = null; port = null; }
-  });
-  if (await waitDbInfo(port, 8000)) return port;
-  throw new Error("oc-stats 服務啟動逾時");
+  if (loopbackPromise) return loopbackPromise;
+  loopbackPromise = (async () => {
+    const ocService = require("./server.js");
+    const port = await findFreePort(4900);
+    const srv = createServer((req, res) => ocService.handleHttpRequest(req, res));
+    await new Promise((resolve, reject) => {
+      srv.once("error", reject);
+      srv.listen(port, "127.0.0.1", resolve);
+    });
+    loopbackServer = srv;
+    basePort = port;
+    // 先綁埠再初始化：初始化期間 /api/db-info 已可回應、/api/stats 回 loading。
+    ocService.initOcService().catch((e) => {
+      console.error(`OC 資料層初始化失敗: ${e && e.message || e}`);
+    });
+    if (await waitDbInfo(port)) return port;
+    throw new Error("OC loopback 服務啟動逾時");
+  })();
+  try {
+    return await loopbackPromise;
+  } catch (e) {
+    loopbackPromise = null;
+    if (loopbackServer) {
+      try { loopbackServer.close(); } catch { /* 已關閉 */ }
+      loopbackServer = null;
+    }
+    basePort = null;
+    throw e;
+  }
 }
 
 /** 取 /api/stats?days=N。 */
@@ -65,7 +84,7 @@ export async function fetchStats(days = 7) {
   return r.json();
 }
 
-/** 取 OpenRouter 額度（子服務 /api/openrouter-quota）。 */
+/** 取 OpenRouter 額度（/api/openrouter-quota）。 */
 export async function fetchQuota() {
   const p = await ensureServer();
   const r = await fetch(`http://127.0.0.1:${p}/api/openrouter-quota`);
@@ -81,15 +100,12 @@ export async function fetchReport(days = 7) {
   return r.json();
 }
 
-/** 關掉子行程（TUI 離開時呼叫）。 */
+/** 關掉 loopback 入口（Web 行程由 TUI 的 stopWeb 負責，這裡不碰）。 */
 export function stopServer() {
-  if (child) {
-    try {
-      child.kill();
-    } catch {
-      /* 已退出 */
-    }
+  if (loopbackServer) {
+    try { loopbackServer.close(); } catch { /* 已關閉 */ }
+    loopbackServer = null;
   }
-  child = null;
-  port = null;
+  loopbackPromise = null;
+  basePort = null;
 }

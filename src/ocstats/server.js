@@ -41,10 +41,10 @@ const TREND_MS = 60 * 1000;
 const REPORT_TTL = 10 * 60 * 1000;
 const TOOLS_TTL = 5 * 60 * 1000;
 const STATS_TTL = 10 * 60 * 1000;
-// Backup interval: default 6 hours. Copying + gzipping a 2.8GB DB is heavy
-// disk work; doing it hourly made the whole machine stutter.
-// Configurable via OPENCODE_BACKUP_INTERVAL_MS env var; 0 disables auto backup.
-const CACHE_CLEANUP_MS = parseInt(process.env.OPENCODE_BACKUP_INTERVAL_MS || String(6 * 60 * 60 * 1000), 10);
+// 快取清理間隔固定 60 秒，與備份開關無關。舊寫法把這個常數誤綁
+// OPENCODE_BACKUP_INTERVAL_MS：設 0 想關備份時，清理間隔跟著變 0、每毫秒
+// 清一次快取，trendCache 因 generatedAt 是 bundle 建置時間而永遠被判過期刪掉。
+const CACHE_CLEANUP_MS = 60 * 1000;
 const BACKUP_DIR = path.join(__dirname, 'backups');
 const BACKUP_RETENTION = parseInt(process.env.OPENCODE_BACKUP_RETENTION || '3', 10) || 3;
 // Set OPENCODE_BACKUP_INTERVAL_MS=0 to disable auto backup entirely
@@ -52,7 +52,8 @@ const BACKUP_DISABLED = process.env.OPENCODE_BACKUP_INTERVAL_MS === '0';
 const BACKUP_SRC = process.env.OPENCODE_DATA
   ? path.join(process.env.OPENCODE_DATA, 'opencode.db')
   : path.join(process.env.USERPROFILE || process.env.HOME || '', '.local', 'share', 'opencode', 'opencode.db');
-const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
+// 版本與命名一律以 monitor 根目錄 package.json 為準（原生化後不再有獨立子套件版本）。
+const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'package.json'), 'utf8'));
 const VERSION = pkg.version;
 
 function compressFile(srcPath) {
@@ -673,6 +674,9 @@ const BUNDLE_SAVE_MS = 60000; // don't hammer the disk while chatting
 // 下次允許掃描的時間（上次啟動掃描後 + MIN_SCAN_INTERVAL；掃描中/失敗時同理），
 // 避免 interval 每 60 秒重複觸發、或多個程序同時掃同一顆 DB 把硬碟打滿。
 let nextScanAt = 0;
+// 磁碟快取是否帶齊視窗工具計數（windows）。缺失時（舊 standalone oc-stats 寫的快取）
+// 不能因為「DB 未變」就延後重掃，否則視窗工具排行要空一整個掃描間隔。
+let bundleWindowsComplete = true;
 let scanLock = null;
 function scanLockPath() {
   return BUNDLE_FILE.replace(/attr-bundle-/, 'attr-scan-').replace(/\.json$/, '.lock');
@@ -815,8 +819,12 @@ function loadBundleCache() {
         if (o.tools && o.tools.counts) {
           toolsCache = { at: o.builtAt, embedded: o.tools.embedded, startMs: 0, counts: o.tools.counts, fromWorker: true };
         }
-        // 磁碟 bundle 的下次掃描時間 = 建置時間 + MIN_SCAN_INTERVAL：剛建好的快取啟動時不重掃
-        nextScanAt = Math.max(nextScanAt, o.builtAt + MIN_SCAN_INTERVAL);
+        // 磁碟 bundle 的下次掃描時間 = 建置時間 + MIN_SCAN_INTERVAL：剛建好的快取啟動時不重掃。
+        // 例外：快取缺視窗工具計數時（例如舊 standalone oc-stats 寫的快取 windows=null），
+        // 只延 5 秒就允許重掃——否則 1/7/30 天視窗的工具排行要空整整一個掃描間隔（6 小時）。
+        const hasWindows = !!(o.tools && o.tools.windows && Object.keys(o.tools.windows).length);
+        bundleWindowsComplete = hasWindows;
+        nextScanAt = Math.max(nextScanAt, hasWindows ? o.builtAt + MIN_SCAN_INTERVAL : Date.now() + 5000);
         if (o.tools && o.tools.windows) {
           for (const [s, counts] of Object.entries(o.tools.windows)) {
             toolsWindowCache.set(+s, { at: o.builtAt, embedded: o.tools.embedded, counts });
@@ -872,8 +880,9 @@ function refreshAttrBundle() {
   // 還沒到下次掃描時間：直接用舊 bundle 回應，完全不碰硬碟（修掉舊寫法把 at 一直往後推導致永遠不掃、或反過來每次啟動重掃的循環）
   if (attrAllCache && now < nextScanAt) return attrAllCache.a;
   const rev = dbRevision();
-  // DB 自上次掃描以來沒變：往後延一個掃描間隔即可，不掃
-  if (attrAllCache && rev && attrAllCache.dbRevision === rev) {
+  // DB 自上次掃描以來沒變：往後延一個掃描間隔即可，不掃。
+  // 但快取缺視窗工具計數時不行——數字沒變也要重掃一次把 windows 補齊並存回快取。
+  if (attrAllCache && rev && attrAllCache.dbRevision === rev && bundleWindowsComplete) {
     nextScanAt = now + MIN_SCAN_INTERVAL;
     return attrAllCache.a;
   }
@@ -978,6 +987,7 @@ function spawnAttrWorker(now, rev) {
 function settleBundle(now, msg) {
   attrBundlePending = false;
   attrWorkerActive = false;
+  bundleWindowsComplete = true;
   console.log(`attr bundle ${msg}`);
   if (now - (attrLastSave || 0) > BUNDLE_SAVE_MS) {
     attrLastSave = now;
@@ -1394,6 +1404,7 @@ async function performBackup(auto) {
 }
 
 async function autoBackupIfDue() {
+  if (BACKUP_DISABLED) return;
   const d = new Date();
   const p = (n) => String(n).padStart(2, '0');
   const day = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`;
@@ -1700,7 +1711,9 @@ function refreshReport(days) {
   return hit ? { report: Object.assign({}, hit, { stale: true }), ready: true } : { report: null, ready: false };
 }
 
-const server = http.createServer(async (req, res) => {
+// OC HTTP 請求處理器：原生模式由 monitor 自己的 Web server 直接掛載呼叫，
+// 不再另起一個 oc-stats 子服務行程與第二個埠。主模式（直接跑本檔）才自己綁埠。
+const handleHttpRequest = async (req, res) => {
   const url = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
   const u = url.pathname;
 
@@ -1858,7 +1871,12 @@ const server = http.createServer(async (req, res) => {
     res.statusCode = 404;
     res.end('Not Found');
   }
-});
+};
+
+const server = http.createServer(handleHttpRequest);
+
+// 原生初始化只跑一次，重複呼叫回同一個 promise（Web server 與 loopback 入口擇一使用）。
+let ocInitPromise = null;
 
 // Loaded as a MODULE by the stats worker (attr-worker.js): publish the scan
 // helpers and bail out before any server-side side effect (listening, timers,
@@ -1986,6 +2004,10 @@ if (require.main !== module) {
     dbRevision,
     BACKUP_SRC,
     getEmbeddedToolsFlag: () => schema.embeddedTools,
+    // 原生服務介面：monitor 的 Web server 掛載 handleHttpRequest 並呼叫
+    // initOcService 做資料層預熱，不經過埠與子行程。
+    handleHttpRequest,
+    initOcService,
   };
   return;
 }
@@ -2004,31 +2026,22 @@ process.on('uncaughtException', (e) => { console.error('uncaught:', e.message ||
 process.on('unhandledRejection', (e) => { console.error('unhandled:', e && e.message ? e.message : e); });
 
 // Keep process alive even if all timers are cleared
-process.title = 'opencode-dashboard';
+process.title = 'thumb-monitor-opencode-stats';
 process.stdin.resume();
 
-setInterval(() => {
-  try { cleanExpiredCache(trendCache, TREND_MS * 2); } catch (_) {}
-  try { cleanExpiredCache(reportCache, REPORT_TTL * 2); } catch (_) {}
-  try { autoBackupIfDue(); } catch (_) {}
-}, CACHE_CLEANUP_MS);
-
-async function startServer() {
-  return new Promise((resolve, reject) => {
-    server.listen(PORT, '127.0.0.1', () => {
-      console.log('opencode stats dashboard: http://127.0.0.1:' + PORT);
-      resolve(PORT);
-    });
-    server.once('error', (e) => {
-      console.error('Server error:', e.message);
-      process.exit(1);
-    });
-  });
-}
-
-(async () => {
-  try {
-    await startServer();
+/**
+ * 原生初始化：載入持久化 bundle、預熱報表與趨勢、啟動背景重掃與定時器。
+ * 不負責綁埠——埠由掛載方（monitor Web server 或 loopback 入口）處理；
+ * 初始化期間請求路徑只回快取/loading 狀態，絕不在請求中做全量掃描。
+ */
+function initOcService() {
+  if (ocInitPromise) return ocInitPromise;
+  ocInitPromise = (async () => {
+    setInterval(() => {
+      try { cleanExpiredCache(trendCache, TREND_MS * 2); } catch (_) {}
+      try { cleanExpiredCache(reportCache, REPORT_TTL * 2); } catch (_) {}
+      try { autoBackupIfDue(); } catch (_) {}
+    }, CACHE_CLEANUP_MS);
     // Serve the persisted bundle + tool counts IMMEDIATELY. Nothing on this
     // path touches the live DB, so the first request answers in milliseconds
     // instead of waiting out a 3-29s scan.
@@ -2077,6 +2090,31 @@ async function startServer() {
     setTimeout(() => {
       autoBackupIfDue().catch((_) => {});
     }, 30000);
+  })();
+  // 失敗時清掉 promise，讓下一次呼叫有機會重試，而不是永遠回同一顆 rejected promise。
+  ocInitPromise.catch(() => { ocInitPromise = null; });
+  return ocInitPromise;
+}
+
+async function startServer() {
+  return new Promise((resolve, reject) => {
+    server.listen(PORT, '127.0.0.1', () => {
+      console.log('opencode stats dashboard: http://127.0.0.1:' + PORT);
+      resolve(PORT);
+    });
+    server.once('error', (e) => {
+      console.error('Server error:', e.message);
+      process.exit(1);
+    });
+  });
+}
+
+// 主模式（直接 node 本檔）：先綁埠再初始化，初始化期間請求只回快取/loading，
+// 與原生掛載模式（monitor Web server）是同一條路，差別只在誰負責綁埠。
+(async () => {
+  try {
+    await startServer();
+    await initOcService();
   } catch (e) {
     console.error('startup error:', e.message || e);
   }
