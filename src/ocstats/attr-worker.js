@@ -8,10 +8,11 @@ const srv = require('./server.js');
   const now = workerData.now || Date.now();
   const bundle = await srv.buildAttrBundle(now);
   bundle.builtAt = now;
-  const counts = srv.scanToolCounts(0);
-  // 視窗工具計數一併在 worker 算好（1/7/30/90 天），主執行緒之後只讀暫存、不再 inline 掃 DB
+  // 單次掃描同時算全期與各視窗工具計數（舊寫法逐窗各掃一遍 DB，worker 重建時多讀數 GB）
+  const winMap = srv.scanToolCountsWindows(srv.toolWindowStarts(now));
+  const counts = winMap.get(0) || {};
   const windows = {};
-  for (const s of srv.toolWindowStarts(now)) windows[s] = srv.scanToolCounts(s);
+  for (const [s, c] of winMap) if (s > 0) windows[s] = c;
   parentPort.postMessage({
     ok: true,
     builtAt: bundle.builtAt,

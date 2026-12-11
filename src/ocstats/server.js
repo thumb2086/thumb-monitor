@@ -933,10 +933,10 @@ function spawnAttrWorker(now, rev) {
         a.builtAt = now;
         attrAllCache = { at: now, a };
         try {
-          const counts = scanToolCounts(0);
-          toolsCache = { at: now, embedded: schema.embeddedTools, startMs: 0, counts, fromWorker: true };
-          for (const s of toolWindowStarts(now)) {
-            toolsWindowCache.set(s, { at: now, embedded: schema.embeddedTools, counts: scanToolCounts(s) });
+          const winMap = scanToolCountsWindows(toolWindowStarts(now));
+          toolsCache = { at: now, embedded: schema.embeddedTools, startMs: 0, counts: winMap.get(0) || {}, fromWorker: true };
+          for (const [s, counts] of winMap) {
+            if (s > 0) toolsWindowCache.set(s, { at: now, embedded: schema.embeddedTools, counts });
           }
         } catch (_) {}
         settleBundle(now, `built inline in ${Date.now() - now}ms (worker unavailable)`);
@@ -1033,6 +1033,54 @@ function scanToolCounts(startMs) {
     addGrouped(dbQuery(`SELECT json_extract(p.data, '$.tool') AS tool, COUNT(*) AS n FROM part p WHERE json_extract(p.data, '$.type') = 'tool' ${startMs ? `AND p.time_updated >= ${startMs}` : ''} GROUP BY tool;`));
   }
   return counts;
+}
+
+// 單次掃描同時算全期與多個時間視窗的工具計數（舊寫法每窗各掃一遍 DB，
+// worker 重建時要把 session_message/part/session_part 各讀 5 遍）。
+// 以 SUM(CASE WHEN 時間 >= 視窗起點 THEN 1 ELSE 0 END) 在同一次 GROUP BY 內分窗累計，
+// 回傳 Map：key 0 = 全期，其餘 key = 各視窗起點 ms，value = {tool: count}（與 scanToolCounts(startMs) 逐窗結果一致）。
+function scanToolCountsWindows(starts) {
+  getDb(); // detectSchema must run before schema.embeddedTools is read
+  const winStarts = [...new Set((starts || []).filter((s) => s > 0))];
+  const totals = new Map(); // tool -> {all, w: number[]}
+  const addRows = (rs) => {
+    if (!rs) return;
+    for (const row of rs) {
+      if (!row.tool) continue;
+      let e = totals.get(row.tool);
+      if (!e) {
+        e = { all: 0, w: new Array(winStarts.length).fill(0) };
+        totals.set(row.tool, e);
+      }
+      e.all += Number(row.n) || 0;
+      winStarts.forEach((s, i) => {
+        e.w[i] += Number(row[`w${i}`]) || 0;
+      });
+    }
+  };
+  const winCols = (timeExpr) => winStarts.map((s, i) => `SUM(CASE WHEN ${timeExpr} >= ${s} THEN 1 ELSE 0 END) AS w${i}`).join(", ");
+  const cols = (timeExpr) => `COUNT(*) AS n${winStarts.length ? ", " + winCols(timeExpr) : ""}`;
+  if (schema.embeddedTools) {
+    // 遷移後的舊訊息：工具部件嵌在 session_message.data.content（時間欄 sm.time_created）
+    addRows(dbQuery(`SELECT COALESCE(json_extract(je.value, '$.tool'), json_extract(je.value, '$.name')) AS tool, ${cols("sm.time_created")} FROM session_message sm, json_each(json_extract(sm.data, '$.content')) je WHERE json_extract(je.value, '$.type') = 'tool' GROUP BY tool;`));
+    addRows(dbQuery(`SELECT json_extract(p.data, '$.tool') AS tool, ${cols("p.time_updated")} FROM part p WHERE json_extract(p.data, '$.type') = 'tool' AND NOT EXISTS (SELECT 1 FROM session_message sm WHERE sm.id = p.message_id) GROUP BY tool;`));
+    // V2 原生新訊息：session_part（時間欄 time_updated），與舊資料零重疊
+    addRows(dbQuery(`SELECT json_extract(data, '$.name') AS tool, ${cols("time_updated")} FROM session_part WHERE type = 'tool' GROUP BY tool;`));
+  } else {
+    addRows(dbQuery(`SELECT json_extract(p.data, '$.tool') AS tool, ${cols("p.time_updated")} FROM part p WHERE json_extract(p.data, '$.type') = 'tool' GROUP BY tool;`));
+  }
+  const out = new Map();
+  const all = {};
+  const perWin = winStarts.map(() => ({}));
+  for (const [tool, e] of totals) {
+    if (e.all > 0) all[tool] = e.all;
+    winStarts.forEach((s, i) => {
+      if (e.w[i] > 0) perWin[i][tool] = e.w[i];
+    });
+  }
+  out.set(0, all);
+  winStarts.forEach((s, i) => out.set(s, perWin[i]));
+  return out;
 }
 
 // Read side: prefer worker-supplied counts; NEVER scan inline while a worker
@@ -2000,6 +2048,7 @@ if (require.main !== module) {
     serializeBundle,
     reviveBundle,
     scanToolCounts,
+    scanToolCountsWindows,
     toolWindowStarts,
     dbRevision,
     BACKUP_SRC,
