@@ -28,7 +28,7 @@ npm install -g thumb-monitor
 ```bash
 minmon                  # 三合一分頁 TUI（Mining / Trading / OC Stats），同時自動起 Web
 minmon --demo           # 示範模式（不需 GPU / 錢包 / DB）
-minmon --web            # 只開三合一 Web 面板（http://127.0.0.1:4868）
+minmon --web            # 只開三合一 Web 面板（http://127.0.0.1:24868）
 minmon --no-web         # TUI 但不自動起 Web
 minmon init             # 設定 unMineable API 憑證（存到 ~/.mining-monitor.json 並驗證）
 minmon check-pool       # 測試各地區 stratum 端點、推薦最快的
@@ -38,14 +38,14 @@ minmon check-pool       # 測試各地區 stratum 端點、推薦最快的
 
 | 選項 | 說明 |
 |---|---|
-| `--web` | 只啟動 Web 面板（預設 http://127.0.0.1:4868） |
+| `--web` | 只啟動 Web 面板（預設 http://127.0.0.1:24868） |
 | `--no-web` | TUI 啟動時不要同時開 Web（預設兩者一起開） |
-| `--web-port <n>` | TUI 內嵌 Web 的連線埠（預設 4868） |
+| `--web-port <n>` | TUI 內嵌 Web 的連線埠（預設 24868） |
 | `--demo` | 示範資料 |
 | `--interval <秒>` | 更新間隔，預設 10 |
 | `--hl <0x..>` | Hyperliquid 帳戶地址（預設你的 Phantom EVM） |
 | `--sol <address>` | Solana 錢包地址（預設你的 Phantom） |
-| `--port <n>` | Web 連線埠（預設 4868，或環境變數 `THUMB_MONITOR_PORT`） |
+| `--port <n>` | Web 連線埠（預設 24868，或環境變數 `THUMB_MONITOR_PORT`） |
 | `--oc-days <1\|7\|30\|-1>` | OC Stats 天數，預設 7 |
 | `--pool-port <n>` | `check-pool` 測試的 TCP 埠，預設 3333 |
 | `-h, --help` | 說明 |
@@ -66,7 +66,7 @@ minmon check-pool       # 測試各地區 stratum 端點、推薦最快的
 
 Web 面板頂部分頁可切 Mining / Trading / OC Stats，點擊或 `←`/`→` 都行，每 10 秒自動更新；OC 頁含每日 Sessions 趨勢圖、Cache 命中率；Mining 的 GPU 表含使用率欄。
 
-埠說明：Web 偏好連線埠 4868，但只綁 `127.0.0.1`。若偏好埠被占用，或落在 Windows 保留範圍（例如 Hyper-V 保留的 4847–4946，4868 就在其中，會回 EACCES 而非「已被占用」），啟動時會自動往後找可用埠，並在啟動訊息印出實際網址以該網址為準。
+埠說明：Web 預設連線埠 24868（舊預設 4868 位於 Windows/Hyper-V 常保留的 4847–4946 範圍內、會回 EACCES 而非「已被占用」，故改用 24868），只綁 `127.0.0.1`。若偏好埠被占用或落在系統保留範圍，啟動時會自動往後找可用埠，並在啟動訊息印出實際網址以該網址為準。
 
 ---
 

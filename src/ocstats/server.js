@@ -35,7 +35,7 @@ function normalizeScope(days) {
   return DEFAULT_SCOPE;
 }
 
-const PORT = parseInt(process.env.OC_PORT || '4868', 10);
+const PORT = parseInt(process.env.OC_PORT || '24868', 10);
 const REFRESH_MS = 15000;
 const TREND_MS = 60 * 1000;
 const REPORT_TTL = 10 * 60 * 1000;

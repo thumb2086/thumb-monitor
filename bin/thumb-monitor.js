@@ -6,7 +6,7 @@
  *
  *   minmon            三合一分頁 TUI（Mining / Trading / OC Stats）
  *   minmon --demo     TUI 用示範資料（不需 GPU / 錢包 / DB）
- *   minmon --web      三合一 Web 面板（預設 http://127.0.0.1:4868）
+ *   minmon --web      三合一 Web 面板（預設 http://127.0.0.1:24868）
  *   minmon init       設定 unMineable API 憑證
  *   minmon check-pool 測試各地區 stratum 端點、挑最快的
  *
@@ -93,14 +93,14 @@ Usage:
   minmon check-pool     測試各地區 stratum 端點、挑最快的
 
 Options:
-  --web                  只啟動 Web 面板（預設 http://127.0.0.1:4868）
+  --web                  只啟動 Web 面板（預設 http://127.0.0.1:24868）
   --no-web               TUI 啟動時不要同時開 Web（預設會一起開）
-  --web-port <n>         TUI 內嵌 Web 的連線埠（預設 4868）
+  --web-port <n>         TUI 內嵌 Web 的連線埠（預設 24868）
   --demo                 示範資料
   --interval <秒>        更新間隔，預設 10
   --hl <0x..>            Hyperliquid 帳戶地址（預設你的 Phantom EVM）
   --sol <address>        Solana 錢包地址（預設你的 Phantom）
-  --port <n>             Web 偏好連線埠（預設 4868，或 THUMB_MONITOR_PORT；被占用或被 Windows 保留時自動往後找可用埠，實際網址見啟動訊息）
+  --port <n>             Web 偏好連線埠（預設 24868，或 THUMB_MONITOR_PORT；被占用或被 Windows 保留時自動往後找可用埠，實際網址見啟動訊息）
   --oc-days <1|7|30|-1>  OC Stats 天數，預設 7
   --pool-port <n>        check-pool 測試的 TCP 埠，預設 3333
   -h, --help             本說明

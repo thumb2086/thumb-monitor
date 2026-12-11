@@ -50,7 +50,7 @@ thumb-monitor/
   - `/api/trading` → `import("../trading/api.mjs").fetchAll`
   - `/api/ocstats` 與其他 `/api/*` → 在 Web 行程內原生呼叫 OC 處理器 `handleHttpRequest`（無子行程、無第二個埠）
   - `/` → `web/index.html` 三區塊前端，每 10s 輪詢三個 endpoint。
-  - 綁埠：偏好 4868 只綁 `127.0.0.1`；被占用（EADDRINUSE）或被系統保留（EACCES，如 Hyper-V 的 4847–4946）時自動往後找可用埠，啟動訊息印出實際網址。
+  - 綁埠：偏好 24868（舊預設 4868 位於常保留範圍內故改用）只綁 `127.0.0.1`；被占用（EADDRINUSE）或被系統保留（EACCES，如 Hyper-V 的 4847–4946）時自動往後找可用埠，啟動訊息印出實際網址。
 
 ## 入口與執行環境
 

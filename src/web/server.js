@@ -14,9 +14,9 @@
  * 的 handleHttpRequest 處理其 /api/* 路由，並以 initOcService 做資料層預熱。
  * 好處是全程只有一個對外埠，不再有「Web 埠 +1 被系統保留」的死結。
  *
- * 埠偏好 4868，但 Windows 可能整段保留 4847–4946（Hyper-V，EACCES），
- * 因此綁定失敗（EADDRINUSE/EACCES）時自動往後找可用埠，並在啟動訊息
- * 印出實際網址。只綁 127.0.0.1（文件與預設用法都是本機存取）。
+ * 埠偏好 24868（舊預設 4868 位於 Hyper-V 常保留的 4847–4946 範圍內，故改用 24868），
+ * 綁定失敗（EADDRINUSE/EACCES，Windows 保留範圍回 EACCES）時自動往後找可用埠，
+ * 並在啟動訊息印出實際網址。只綁 127.0.0.1（文件與預設用法都是本機存取）。
  */
 
 const http = require("http");
@@ -26,7 +26,7 @@ const fs = require("fs");
 const { fetchMining } = require("../mining/data.cjs");
 const ocService = require("../ocstats/server.js");
 
-const PORT = parseInt(process.env.THUMB_MONITOR_PORT || process.env.OC_PORT || "4868", 10);
+const PORT = parseInt(process.env.THUMB_MONITOR_PORT || process.env.OC_PORT || "24868", 10);
 let actualPort = PORT;
 const HERE = __dirname;
 const INDEX = path.join(HERE, "..", "..", "web", "index.html");
