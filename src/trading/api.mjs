@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
+import { execFile } from "node:child_process";
 
 /**
  * 交易資料層（真實 API，唯讀）。
@@ -18,6 +19,8 @@ import crypto from "node:crypto";
  *   歷史成交幾乎不變，只增量合併新成交，不必每次全量重抓。
  * - Solana 現貨：公開 RPC getBalance + getTokenAccountsByOwner（jsonParsed）
  *     美元價格用 Jupiter 公開價格 API（非中國服務）
+ * - Vest Markets Funded 帳戶：本機用戶端 `vest_api.py info --json`（唯讀查詢；
+ *   主 token 過期時以快取 funded token 唯讀查持倉並標示，其餘欄位顯示「—」）
  *
  * 這裡不持私鑰、不下單，純粹把鏈上/交易所公開資料抓回來算帳。
  */
@@ -383,11 +386,99 @@ export async function fetchSolana(user = DEFAULT_SOL) {
   return { sol, solPrice, tokens: tokens.slice(0, 8), totalUsd, address: addr };
 }
 
-/** 一次抓齊兩邊，單邊失敗不影響另一邊。 */
-export async function fetchAll({ hl, sol } = {}) {
-  const [hyper, solana] = await Promise.all([
+// ---------------------------------------------------------------------------
+// Vest Markets（Funded 帳戶，唯讀）
+// ---------------------------------------------------------------------------
+
+const VEST_API_PY = process.env.VEST_API_PY || "C:\\Users\\CPXru\\.thumb-work\\vest_api.py";
+// Vest 查詢走本機 python 用戶端（token 只留在用戶端檔內，monitor 不經手、不顯示）。
+// 結果快取 60 秒：TUI 每 10 秒刷新一次也不會重複啟動 python / 重打上游。
+const vestCache = { at: 0, val: null, promise: null };
+
+function vestExec(args) {
+  return new Promise((resolve) => {
+    const py = process.env.VEST_PYTHON || "python";
+    execFile(py, [VEST_API_PY, ...args], { timeout: 45000, maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
+      resolve({ err, stdout: String(stdout || "") });
+    });
+  });
+}
+
+function normalizeVest(data, at) {
+  const positions = (data.positions || []).map((p) => ({
+    positionId: p.positionId,
+    symbol: p.symbol,
+    side: p.side,
+    quantity: parseFloat(p.quantity || "0") || 0,
+    openPrice: parseFloat(p.openPrice || "0") || 0,
+    leverage: p.leverage || null,
+    collateral: parseFloat(p.collateral || "0") || 0,
+    fee: parseFloat(p.fee || "0") || 0,
+    takeProfits: (p.takeProfits || []).map((x) => ({ triggerPrice: x.triggerPrice, status: x.status })),
+    stopLosses: (p.stopLosses || []).map((x) => ({ triggerPrice: x.triggerPrice, status: x.status })),
+  }));
+  const balance = data.balance != null ? parseFloat(data.balance) : null;
+  const collateral = positions.reduce((s, p) => s + p.collateral, 0);
+  // 權益估約 = 可用餘額 + 持倉抵押（未含未實現損益；Vest info 的 pnl 欄位不可靠，不納入）
+  const equityEst = balance != null && Number.isFinite(balance) ? balance + collateral : null;
+  const floor = parseFloat(data.capital?.max_drawdown_limit || "") || 490;
+  const initial = parseFloat(data.capital?.initial_capital || "") || 500;
+  const orders = data.orders;
+  return {
+    state: data.mainTokenExpired ? "token_expired_readonly" : "ok",
+    mainTokenExpired: !!data.mainTokenExpired,
+    fundedAvailable: !!data.fundedAvailable,
+    balance: Number.isFinite(balance) ? balance : null,
+    collateral,
+    equityEst,
+    floor,
+    initialCapital: initial,
+    pnlCum: equityEst != null ? equityEst - initial : null,
+    ddRemaining: equityEst != null ? equityEst - floor : null,
+    maxLeverage: data.capital?.max_leverage || null,
+    positions,
+    ordersCount: Array.isArray(orders) ? orders.length : orders == null ? 0 : 1,
+    at,
+  };
+}
+
+/**
+ * 取得 Vest Funded 帳戶快照（權益估約、剩餘回撤額度、持倉含 TP/SL 在簿狀態）。
+ * 單邊失敗不影響 HL/Solana：失敗時回 error 版物件，畫面顯示原因而非空白。
+ */
+export async function fetchVest() {
+  const now = Date.now();
+  if (vestCache.val && now - vestCache.at < 60000) return vestCache.val;
+  if (vestCache.promise) return vestCache.promise;
+  vestCache.promise = (async () => {
+    let val;
+    try {
+      const { err, stdout } = await vestExec(["info", "--json"]);
+      const line = stdout.split(/\r?\n/).map((s) => s.trim()).filter((s) => s.startsWith("{")).pop();
+      if (line) {
+        val = normalizeVest(JSON.parse(line), Date.now());
+      } else if (stdout.includes("MAIN_TOKEN_EXPIRED_RECAPTURE_NEEDED")) {
+        val = { state: "token_expired_readonly", mainTokenExpired: true, fundedAvailable: false, error: "主token過期，需瀏覽器重截後才可查詢/下單", balance: null, collateral: 0, equityEst: null, floor: 490, initialCapital: 500, pnlCum: null, ddRemaining: null, maxLeverage: null, positions: [], ordersCount: 0, at: Date.now() };
+      } else {
+        val = { state: "error", mainTokenExpired: false, fundedAvailable: false, error: (err && err.message ? String(err.message).slice(0, 120) : "vest_api.py 無輸出"), balance: null, collateral: 0, equityEst: null, floor: 490, initialCapital: 500, pnlCum: null, ddRemaining: null, maxLeverage: null, positions: [], ordersCount: 0, at: Date.now() };
+      }
+    } catch (e) {
+      val = { state: "error", mainTokenExpired: false, fundedAvailable: false, error: String((e && e.message) || e).slice(0, 120), balance: null, collateral: 0, equityEst: null, floor: 490, initialCapital: 500, pnlCum: null, ddRemaining: null, maxLeverage: null, positions: [], ordersCount: 0, at: Date.now() };
+    }
+    vestCache.at = Date.now();
+    vestCache.val = val;
+    vestCache.promise = null;
+    return val;
+  })();
+  return vestCache.promise;
+}
+
+/** 一次抓齊三邊（Hyperliquid+Vest+Solana），單邊失敗不影響其他邊。 */
+export async function fetchAll({ hl, sol, vest = true } = {}) {
+  const [hyper, solana, vestSnap] = await Promise.all([
     fetchHyperliquid(hl).catch((e) => ({ error: e.message, positions: [], account: {}, stats: null })),
     fetchSolana(sol).catch((e) => ({ error: e.message, tokens: [], sol: 0, totalUsd: 0 })),
+    vest ? fetchVest().catch((e) => ({ state: "error", mainTokenExpired: false, fundedAvailable: false, error: e.message, positions: [], ordersCount: 0 })) : Promise.resolve(null),
   ]);
-  return { hyper, solana, at: Date.now() };
+  return { hyper, solana, vest: vestSnap, at: Date.now() };
 }

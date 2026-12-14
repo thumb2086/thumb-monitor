@@ -181,6 +181,7 @@ function hbar(v, mx, w) {
 function App({ data, interval, loading, error, width = 100, height = 40, sbRef }) {
   const hyper = data?.hyper || {};
   const sol = data?.solana || {};
+  const vest = data?.vest || null;
   const stats = hyper.stats || {};
   const eqPts = (stats.equityCurve || []).map((p) => p.cum).filter((v) => v != null);
   // 淨損益多列折線圖（含零線）：依半寬面板可用寬度燒成 cols×6 格點陣，峰谷與零線一眼可見
@@ -259,7 +260,43 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
       )
     ),
 
-    // 持倉
+    // Vest Funded（與 Hyperliquid 並存，回撤額度制）
+    h(
+      Panel,
+      { title: "Vest Funded" },
+      h(
+        "box",
+        { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+        !vest
+          ? h("text", { fg: C.dim }, " 尚無 Vest 資料")
+          : h(React.Fragment, null,
+              h(Row, { label: "狀態", value: vest.mainTokenExpired ? "主token過期·唯讀快取持倉" : vest.state === "error" ? `讀取失敗: ${vest.error || ""}` : "連線正常", valueFg: vest.mainTokenExpired || vest.state === "error" ? C.yellow : C.green }),
+              ...(vest.equityEst != null ? [
+                h(Row, { label: "權益估約", value: usd(vest.equityEst) }),
+                h(Row, { label: "累計盈虧", value: `${money(vest.pnlCum, 2)}（權益-${vest.initialCapital ? usd(vest.initialCapital, 0).slice(1) : "500"}）`, valueFg: pnlColor(vest.pnlCum) }),
+                h(Row, { label: "剩餘回撤額度", value: `${usd(vest.ddRemaining)}（地板 ${usd(vest.floor, 0)}）`, valueFg: (vest.ddRemaining ?? 99) < 3 ? C.red : C.text }),
+                h(Row, { label: "可用 / 抵押", value: `${usd(vest.balance)} / ${usd(vest.collateral)}` }),
+              ] : []),
+              h(Row, { label: "持倉 / 掛單", value: `${(vest.positions || []).length} / ${vest.ordersCount ?? 0}` }),
+              ...(vest.positions || []).map((p) => {
+                const tp = (p.takeProfits || [])[0];
+                const sl = (p.stopLosses || [])[0];
+                const leftTxt = `${p.side === "short" ? "▼" : "▲"} ${p.symbol} ${p.leverage ? p.leverage + "x" : ""}`;
+                const bothAwaiting = tp && sl && tp.status === "awaiting" && sl.status === "awaiting";
+                const protTxt = `TP ${tp ? usd(parseFloat(tp.triggerPrice)) : "—"} SL ${sl ? usd(parseFloat(sl.triggerPrice)) : "—"}${bothAwaiting ? " awaiting" : ` (${tp ? tp.status : "無"}/${sl ? sl.status : "無"})`}`;
+                return h(React.Fragment, { key: p.positionId || p.symbol },
+                  h("text", { wrapMode: "none", truncate: true },
+                    h("span", { fg: p.side === "short" ? C.red : C.green }, padEndDisp(truncDisp(leftTxt, 18), 18)),
+                    h("span", { fg: C.text }, ` 量 ${p.quantity} @ ${usd(p.openPrice)}`),
+                    ...(innerW >= 64 ? [h("span", { fg: C.dim }, ` ${protTxt}`)] : [])),
+                  ...(innerW < 64 ? [h("text", { wrapMode: "none", truncate: true, fg: C.dim }, ` ${padEndDisp("", 18)} ${protTxt}`)] : [])
+                );
+              })
+            )
+      )
+    ),
+
+    // 持倉（Hyperliquid）
     h(
       Panel,
       { title: `持倉 (${positions.length})` },

@@ -233,7 +233,7 @@ th.sorted{color:var(--text)}
   <div id="view"></div>
   <footer class="foot">
     <span>唯讀監控 · 不持私鑰、不下單</span>
-    <span>來源：nvidia-smi / SRBMiner · unMineable · Hyperliquid · Solana RPC · opencode.db</span>
+    <span>來源：nvidia-smi / SRBMiner · unMineable · Vest Markets · Hyperliquid · Solana RPC · opencode.db</span>
     <span style="margin-left:auto">鍵盤：← → 切頁 · R 更新</span>
   </footer>
 </main>
@@ -247,7 +247,7 @@ th.sorted{color:var(--text)}
   const state = { tab: "mining", data: {}, loading: false, error: null, updated: null, ocDays: 7, sortKey: "cost", sortDir: -1 };
   const META = {
     mining: { title: "Mining", sub: "GPU 算力與 Pearl 網路", accent: "#f5a524" },
-    trading: { title: "Trading", sub: "Hyperliquid 永續 · Solana 現貨", accent: "#34d399" },
+    trading: { title: "Trading", sub: "Vest Funded · Hyperliquid · Solana", accent: "#34d399" },
     oc: { title: "OC Stats", sub: "opencode 用量、花費與模型排行", accent: "#38bdf8" },
   };
 
@@ -416,6 +416,7 @@ th.sorted{color:var(--text)}
     const pos = h.positions || [];
     const st = h.stats || {};
     const sol = s.solana || {};
+    const vest = s.vest || null;
     const fills = h.fills || [];
     const byCoin = st.byCoin || [];
     const uPnl = pos.reduce((a, p) => a + (p.uPnl || 0), 0);
@@ -521,9 +522,37 @@ th.sorted{color:var(--text)}
       ${toks.length ? `<table style="margin-top:8px"><thead><tr><th>Token</th><th class="r">數量</th><th class="r">價值</th></tr></thead><tbody>${tokRows}</tbody></table>` : `<div class="empty" style="padding:16px 0">無代幣</div>`}
     </div>`;
 
+    const vestPanel = (() => {
+      if (!vest) return panel("Vest Funded（回撤額度制）", "", empty("尚無 Vest 資料"));
+      const vpos = vest.positions || [];
+      const prot = (arr) => { const x = (arr || [])[0]; return x ? `${usd(parseFloat(x.triggerPrice), 2)} <span class="muted">(${esc(x.status || "")})</span>` : "—"; };
+      const rows = vpos.map((p) => `<tr>
+        <td><span class="coin">${esc(p.symbol)}</span></td>
+        <td><span class="side ${p.side === "short" ? "short" : "long"}">${esc(p.side || "")}</span></td>
+        <td class="r mono">${nf(p.quantity, 5)}</td>
+        <td class="r mono">${nf(p.openPrice, 2)}</td>
+        <td class="r mono">${prot(p.takeProfits)}</td>
+        <td class="r mono">${prot(p.stopLosses)}</td>
+        <td class="r mono">${p.leverage ? esc(p.leverage) + "x" : "—"}</td>
+        <td class="r mono">${usd(p.collateral, 2)}</td>
+        <td class="r mono muted">${usd(p.fee, 3)}</td>
+      </tr>`).join("");
+      const table = vpos.length
+        ? `<table><thead><tr><th>標的</th><th>方向</th><th class="r">數量</th><th class="r">進場</th><th class="r">TP</th><th class="r">SL</th><th class="r">槓桿</th><th class="r">抵押</th><th class="r">費</th></tr></thead><tbody>${rows}</tbody></table>`
+        : empty("目前無持倉");
+      const sum = `<div style="display:flex;gap:18px;flex-wrap:wrap;padding:12px 14px 0" class="mono">
+        <span>狀態 <b>${vest.mainTokenExpired ? "主token過期·唯讀快取" : vest.state === "error" ? `讀取失敗：${esc(vest.error || "")}` : "連線正常"}</b></span>
+        <span>權益估約 <b>${usd(vest.equityEst, 2)}</b></span>
+        <span>累計盈虧 <b class="${cls(vest.pnlCum)}">${sgn(vest.pnlCum, 2)}</b></span>
+        <span>剩餘回撤額度 <b>${usd(vest.ddRemaining, 2)}</b> <span class="muted">(地板 ${usd(vest.floor, 0)})</span></span>
+        <span>可用/抵押 ${usd(vest.balance, 2)} / ${usd(vest.collateral, 2)}</span></div>`;
+      return `<div class="grid" style="margin-bottom:12px">${panel("Vest Funded（回撤額度制）", `${vpos.length} 持倉 · ${vest.ordersCount || 0} 掛單`, sum + table)}</div>`;
+    })();
+
     return `<div class="kpis">${kp}</div>
       ${eqPanel}
-      <div class="grid" style="margin-bottom:12px">${panel("永續持倉", pos.length ? `${pos.length} 筆` : "", posTable)}</div>
+      ${vestPanel}
+      <div class="grid" style="margin-bottom:12px">${panel("Hyperliquid 持倉", pos.length ? `${pos.length} 筆` : "", posTable)}</div>
       <div class="grid two" style="margin-bottom:12px">
         ${panel("各標的損益", "", bcTable)}
         ${panel("Solana 現貨", sol.address ? `<span title="${esc(sol.address)}">${esc(String(sol.address).slice(0, 6))}…${esc(String(sol.address).slice(-4))}</span>` : "", solBody)}

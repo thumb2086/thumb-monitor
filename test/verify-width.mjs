@@ -82,6 +82,12 @@ const tradingData = {
     ],
   },
   solana: { sol: 0.0136, solPrice: 61.55, totalUsd: 0.84, tokens: [{ mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", amount: 1.5, valueUsd: 1.5 }] },
+  vest: {
+    state: "ok", mainTokenExpired: false, fundedAvailable: true,
+    balance: 438.92, collateral: 61.95, equityEst: 500.87, pnlCum: 0.87, ddRemaining: 10.87,
+    floor: 490, initialCapital: 500, ordersCount: 0,
+    positions: [{ positionId: "test-pos-1", symbol: "ETH-PERP", side: "long", quantity: 0.21, openPrice: 1475.05, leverage: "5", collateral: 61.95, fee: 0.031, takeProfits: [{ triggerPrice: "1483.60", status: "awaiting" }], stopLosses: [{ triggerPrice: "1472", status: "awaiting" }] }],
+  },
 };
 
 let fails = 0;
@@ -131,7 +137,10 @@ for (const w of [160, 80, 56]) {
   const tf = await snap(TradingApp, { data: tradingData, interval: 10, loading: false, error: null, width: w }, `TRADING@${w}`);
   const fill = lineWith(tf, "23:44");
   check(`trading@${w} 成交列單行（時間與方向價格同行）`, fill.includes("SELL") && fill.includes("$"));
+  check(`trading@${w} Vest 面板存在（與 Hyperliquid 並存）`, tf.includes("Vest Funded") && tf.includes("剩餘回撤額度"));
   if (w >= 80) {
+    const vpos = lineWith(tf, "ETH-PERP");
+    check(`trading@${w} Vest 持倉列單行（TP/SL 與 awaiting 同行）`, vpos.includes("TP $1483.60") && vpos.includes("SL $1472.00") && vpos.includes("awaiting"));
     const pos = lineWith(tf, "ROE");
     check(`trading@${w} 持倉列單行（未實現與 ROE 同行）`, pos.includes("未實現"));
     const byc = lineWith(tf, "xyz:NV");

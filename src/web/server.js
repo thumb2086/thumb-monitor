@@ -6,7 +6,7 @@
  * 路由：
  *   GET /                     三合一前端（Mining / Trading / OC Stats 三區塊）
  *   GET /api/mining           挖礦快照（直連資料層）
- *   GET /api/trading          交易快照（Hyperliquid + Solana）
+ *   GET /api/trading          交易快照（Vest Funded + Hyperliquid + Solana）
  *   GET /api/ocstats?days=N   OC Stats（原生呼叫內嵌 OC 資料層）
  *   /api/stats /api/report …  其餘 OC 端點同樣原生掛載（相容舊 oc-stats 前端）
  *
