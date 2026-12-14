@@ -287,9 +287,13 @@ export function copySelection(renderer) {
     const txt = sel?.getSelectedText ? sel.getSelectedText() : sel?.text || "";
     if (!txt) return false;
     try { renderer.copyToClipboardOSC52?.(txt); } catch (_) {}
-    // Windows 宿主剪貼簿備援：文字經 stdin 餵入，避免引號轉義問題
+    // Windows 宿主剪貼簿備援：文字經 stdin 餵入，避免引號轉義問題。
+    // 注意：stdin 進 PS 時若用 $input 逐行讀，會以主控台 OEM/Big5 編碼解碼 UTF-8 bytes，
+    // CJK 變亂碼且因 spawn 較慢會覆寫 OSC52 的正確文字（實測複製中文全壞、ASCII 正常）。
+    // 改讀原始 bytes 並明確以 UTF-8 解碼，兩條路徑寫入同內容、不再互相覆寫成亂碼。
     try {
-      const ps = spawn("powershell.exe", ["-NoProfile", "-Command", "$input | Set-Clipboard"], { stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
+      const psScript = "$s=[Console]::OpenStandardInput(); $m=New-Object System.IO.MemoryStream; $s.CopyTo($m); $t=[Text.Encoding]::UTF8.GetString($m.ToArray()); Set-Clipboard -Value $t";
+      const ps = spawn("powershell.exe", ["-NoProfile", "-Command", psScript], { stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
       ps.on("error", () => {});
       if (ps.stdin) { ps.stdin.on("error", () => {}); ps.stdin.end(txt); }
     } catch (_) {}
