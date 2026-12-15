@@ -473,12 +473,104 @@ export async function fetchVest() {
   return vestCache.promise;
 }
 
-/** 一次抓齊三邊（Hyperliquid+Vest+Solana），單邊失敗不影響其他邊。 */
+// ---------------------------------------------------------------------------
+// ML 排行榜（本機 ml_lab 紙上帳戶 + ml_live CHAMPION 正式帳戶，唯讀）
+// ---------------------------------------------------------------------------
+
+const ML_DIR = process.env.ML_LAB_DIR || "C:\\Users\\CPXru\\.thumb-work\\ml_lab";
+const ML_LIVE_DIR = process.env.ML_LIVE_DIR || "C:\\Users\\CPXru\\.thumb-work\\ml_live";
+const MIN_SAMPLE = 30; // 平倉筆數 <30 標「樣本不足」、不參與排名
+const mlCache = { at: 0, val: null };
+
+function readJsonFile(p) {
+  try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; }
+}
+
+function normSide(v) {
+  const s = String(v || "").toLowerCase();
+  return s === "long" || s === "short" || s === "both" ? s : null;
+}
+
+function summarizeTrades(trades) {
+  const arr = Array.isArray(trades) ? trades : [];
+  let wins = 0;
+  let sum = 0;
+  for (const t of arr) {
+    const pnl = Number(t && t.pnl) || 0;
+    sum += pnl;
+    if (pnl > 0) wins++;
+  }
+  const n = arr.length;
+  return { closes: n, wins, winRate: n ? (wins / n) * 100 : null, expectancy: n ? sum / n : null, net: sum };
+}
+
+function rowsFromVariant(v, st, live) {
+  const id = String(v.id || "");
+  const isChamp = String(v.source || "").toUpperCase() === "CHAMPION";
+  const s = summarizeTrades(st && st.trades);
+  const sidesSet = new Set();
+  for (const t of (Array.isArray(st && st.trades) ? st.trades : [])) { const x = normSide(t.side); if (x) sidesSet.add(x); }
+  for (const p of Object.values((st && st.positions) || {})) { const x = normSide(p && p.side); if (x) sidesSet.add(x); }
+  const sides = normSide(v.sides) || (sidesSet.size > 1 ? "both" : [...sidesSet][0] || null);
+  const equity = st && st.equity != null && Number.isFinite(Number(st.equity)) ? Number(st.equity) : null;
+  const peak = st && st.peak != null ? Number(st.peak) : null;
+  return {
+    id,
+    source: isChamp ? "CHAMPION" : (v.source || (v.gen ? "sieve" : "grid")),
+    threshold: v.threshold ?? null,
+    mkt: !!v.mkt,
+    leaves: v.leaves ?? null,
+    sl: v.sl ?? null,
+    tp: v.tp ?? null,
+    sides,
+    closes: s.closes,
+    wins: s.wins,
+    winRate: s.winRate,
+    expectancy: s.expectancy,
+    equity,
+    drawdownPct: equity != null && peak > 0 ? ((peak - equity) / peak) * 100 : null,
+    sampleLow: s.closes < MIN_SAMPLE,
+    championLive: !!(isChamp && live),
+    rank: null,
+  };
+}
+
+/**
+ * 讀 ml_lab 排行榜：variants.json 的設定 × state_<id>.json 紙上帳戶；
+ * source=CHAMPION 的變體改讀 ml_live/state.json（正式帳戶，存在時優先）。
+ * 排序：權益高→低；只有平倉筆數 >= MIN_SAMPLE 才參與排名（rank 1..n，其餘 null）。
+ * 30 秒快取；檔案缺席時回空清單（不捏造資料）。
+ */
+export async function fetchMllab() {
+  if (mlCache.val && Date.now() - mlCache.at < 30000) return mlCache.val;
+  const variants = readJsonFile(path.join(ML_DIR, "variants.json"));
+  const live = readJsonFile(path.join(ML_LIVE_DIR, "state.json"));
+  const rows = [];
+  if (Array.isArray(variants)) {
+    for (const v of variants) {
+      const id = String((v && v.id) || "");
+      if (!id) continue;
+      const isChamp = String(v.source || "").toUpperCase() === "CHAMPION";
+      const st = (isChamp && live) ? live : readJsonFile(path.join(ML_DIR, `state_${id}.json`));
+      rows.push(rowsFromVariant(v, st, live));
+    }
+  }
+  rows.sort((a, b) => (b.equity ?? -Infinity) - (a.equity ?? -Infinity));
+  let rank = 0;
+  for (const row of rows) if (!row.sampleLow) row.rank = ++rank;
+  const val = { rows, minSample: MIN_SAMPLE, at: Date.now(), backtest: null };
+  mlCache.at = Date.now();
+  mlCache.val = val;
+  return val;
+}
+
+/** 一次抓齊四邊（Hyperliquid+Vest+Solana+ML 排行榜），單邊失敗不影響其他邊。 */
 export async function fetchAll({ hl, sol, vest = true } = {}) {
-  const [hyper, solana, vestSnap] = await Promise.all([
+  const [hyper, solana, vestSnap, mllab] = await Promise.all([
     fetchHyperliquid(hl).catch((e) => ({ error: e.message, positions: [], account: {}, stats: null })),
     fetchSolana(sol).catch((e) => ({ error: e.message, tokens: [], sol: 0, totalUsd: 0 })),
     vest ? fetchVest().catch((e) => ({ state: "error", mainTokenExpired: false, fundedAvailable: false, error: e.message, positions: [], ordersCount: 0 })) : Promise.resolve(null),
+    fetchMllab().catch(() => ({ rows: [], minSample: MIN_SAMPLE, at: Date.now(), backtest: null })),
   ]);
-  return { hyper, solana, vest: vestSnap, at: Date.now() };
+  return { hyper, solana, vest: vestSnap, mllab, at: Date.now() };
 }

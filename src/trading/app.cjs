@@ -182,6 +182,7 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
   const hyper = data?.hyper || {};
   const sol = data?.solana || {};
   const vest = data?.vest || null;
+  const ml = data?.mllab || null;
   const stats = hyper.stats || {};
   const eqPts = (stats.equityCurve || []).map((p) => p.cum).filter((v) => v != null);
   // 淨損益多列折線圖（含零線）：依半寬面板可用寬度燒成 cols×6 格點陣，峰谷與零線一眼可見
@@ -387,6 +388,35 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
               })
             )
       )
+    ),
+
+    // ML 排行榜（ml_lab 紙上帳戶 + CHAMPION 正式帳戶；<30 筆標低樣本不排名）
+    h(
+      Panel,
+      { title: `ML 排行榜${ml && (ml.rows || []).length ? ` (${(ml.rows || []).length})` : ""}` },
+      !ml || !(ml.rows || []).length
+        ? h("text", { fg: C.dim }, " 無資料")
+        : h(
+            "box",
+            { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
+            ...(ml.rows || []).map((r) => {
+              const rk = r.rank != null ? `#${r.rank}` : "低樣本";
+              const feat = `${r.mkt ? "mkt+" : "mkt-"} L${r.leaves ?? "?"}`;
+              const cfg = `SL ${r.sl != null ? (r.sl * 100).toFixed(0) + "%" : "–"} TP ${r.tp != null ? (r.tp * 100).toFixed(0) + "%" : "–"}`;
+              const stt = `${String(r.closes).padStart(3)} 筆 ${r.winRate != null ? r.winRate.toFixed(0).padStart(3) : " –"}% 期 ${r.expectancy != null ? money(r.expectancy, 2) : "–"}`;
+              const eq = `${usd(r.equity)} ${r.drawdownPct != null ? `DD ${r.drawdownPct.toFixed(1)}%` : ""}`;
+              const src = `${r.id} ${r.source}${r.championLive ? "·live" : ""}`;
+              return h(
+                "text",
+                { key: r.id, wrapMode: "none", truncate: true, fg: C.text },
+                h("span", { fg: r.rank != null ? C.cyan : C.dim }, padEndDisp(rk, 7)),
+                h("span", { fg: C.text }, padEndDisp(truncDisp(src, 16), 16)),
+                h("span", { fg: C.dim }, `${padEndDisp(truncDisp(`${feat} thr ${r.threshold ?? "–"} ${cfg}${r.sides ? " " + r.sides : ""}`, 34), 34)} `),
+                h("span", { fg: C.text }, `${stt} `),
+                h("span", { fg: pnlColor((r.equity ?? 0) - 1000) }, eq)
+              );
+            })
+          )
     ),
 
     // 最近成交

@@ -549,6 +549,27 @@ th.sorted{color:var(--text)}
       return `<div class="grid" style="margin-bottom:12px">${panel("Vest Funded（回撤額度制）", `${vpos.length} 持倉 · ${vest.ordersCount || 0} 掛單`, sum + table)}</div>`;
     })();
 
+    // ML 排行榜（ml_lab 紙上帳戶 × variants 設定；CHAMPION 列讀 ml_live 正式帳戶）
+    const ml = s.mllab || {};
+    const mlRows = ml.rows || [];
+    const mlTable = mlRows.length
+      ? `<table><thead><tr><th>#</th><th>ID</th><th>來源</th><th class="r">門檻</th><th>特徵</th><th class="r">SL</th><th class="r">TP</th><th>方向</th><th class="r">平倉</th><th class="r">勝率</th><th class="r">每筆期望</th><th class="r">權益</th><th class="r">回撤</th></tr></thead><tbody>${mlRows.map((r) => `<tr>
+        <td class="mono ${r.rank != null ? "" : "muted"}">${r.rank != null ? r.rank : "–"}</td>
+        <td class="coin">${esc(r.id)}</td>
+        <td><span class="side ${String(r.source || "").toLowerCase().includes("champ") ? "long" : ""}" style="background:transparent;padding:0">${esc(r.source || "–")}</span>${r.championLive ? ` <span class="muted">live</span>` : ""}</td>
+        <td class="r mono">${r.threshold != null ? nf(r.threshold, 2) : "–"}</td>
+        <td class="mono muted">${r.mkt ? "mkt" : "–"} · L${r.leaves != null ? r.leaves : "–"}</td>
+        <td class="r mono">${r.sl != null ? pct(r.sl * 100, 0) : "–"}</td>
+        <td class="r mono">${r.tp != null ? pct(r.tp * 100, 0) : "–"}</td>
+        <td class="mono muted">${esc(r.sides || "–")}</td>
+        <td class="r mono">${nf(r.closes)}${r.sampleLow ? ` <span class="muted" title="少於 ${ml.minSample || 30} 筆樣本，不參與排名">樣本不足</span>` : ""}</td>
+        <td class="r mono">${r.winRate != null ? pct(r.winRate, 0) : "–"}</td>
+        <td class="r mono ${cls(r.expectancy)}">${r.expectancy != null ? sgn(r.expectancy, 2) : "–"}</td>
+        <td class="r mono ${cls((r.equity ?? 0) - 1000)}">${usd(r.equity, 2)}</td>
+        <td class="r mono ${(r.drawdownPct || 0) > 0 ? "down" : "muted"}">${r.drawdownPct != null ? pct(r.drawdownPct, 1) : "–"}</td>
+      </tr>`).join("")}</tbody></table>`
+      : empty("尚無排行榜資料");
+
     return `<div class="kpis">${kp}</div>
       ${eqPanel}
       ${vestPanel}
@@ -557,6 +578,7 @@ th.sorted{color:var(--text)}
         ${panel("各標的損益", "", bcTable)}
         ${panel("Solana 現貨", sol.address ? `<span title="${esc(sol.address)}">${esc(String(sol.address).slice(0, 6))}…${esc(String(sol.address).slice(-4))}</span>` : "", solBody)}
       </div>
+      <div class="grid" style="margin-bottom:12px">${panel("ML 排行榜", `${mlRows.length} 變體 · 權益排序 · <${ml.minSample || 30} 筆不排名`, mlTable)}</div>
       <div class="grid">${panel("最近成交", fills.length ? `${fills.length} 筆` : "", fillTable)}</div>`;
   }
 
