@@ -64,17 +64,36 @@ function startWeb(port) {
   try {
     const outFd = openLogFd("web.log");
     const errFd = outFd === "ignore" ? "ignore" : openLogFd("web.log");
+    // detached + unref：Web 是獨立常駐服務，TUI 按 q／Ctrl+C 退出後要繼續跑（使用者 2026-12-16 明示）。
+    // 重新開啟 TUI 時由 probeExistingWeb 偵測並重用同一個 Web，不會再起第二個。
     webChild = spawn(resolveNodeExe(), [path.join(HERE, "..", "web", "server.js")], {
       env: { ...process.env, THUMB_MONITOR_PORT: String(port) },
       stdio: ["ignore", outFd, errFd],
       windowsHide: true,
+      detached: true,
     });
+    webChild.unref();
     webChild.on("error", () => {});
     webChild.on("exit", () => { webChild = null; });
   } catch (_) {}
 }
-function stopWeb() {
-  if (webChild) { try { webChild.kill(); } catch (_) {} webChild = null; }
+
+/**
+ * 探測既有 Web 是否已在該埠運行（TUI 重開時重用，不另起第二個）。
+ * 以首頁是否含 minmon 字樣辨識，避免把其他占用同埠的服務當成自己的。
+ */
+export async function probeExistingWeb(port) {
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 800);
+    const r = await fetch(`http://127.0.0.1:${port}/`, { signal: ctl.signal });
+    clearTimeout(timer);
+    if (!r.ok) return false;
+    const txt = await r.text();
+    return /minmon/i.test(txt);
+  } catch (_) {
+    return false;
+  }
 }
 
 const C = {
@@ -242,9 +261,12 @@ export async function runUnified(opts = {}) {
   // --no-web 時 client 改在 TUI 行程內起 loopback 原生入口，資料層仍只初始化一次。
   const preferredWebPort = Number(opts.webPort) || 24868;
   if (opts.web !== false) {
-    const actualWebPort = await findFreePort(preferredWebPort);
+    // 上次 TUI 退出後留下的 Web 還在同一埠就重用（Web 常駐、不隨 TUI 結束）；
+    // 只有在該埠沒有自己的 Web 時才探新埠並啟動新行程。
+    const reuse = await probeExistingWeb(preferredWebPort);
+    const actualWebPort = reuse ? preferredWebPort : await findFreePort(preferredWebPort);
     process.env.THUMB_MONITOR_WEB_PORT = String(actualWebPort);
-    startWeb(actualWebPort);
+    if (!reuse) startWeb(actualWebPort);
   } else {
     delete process.env.THUMB_MONITOR_WEB_PORT;
   }
@@ -269,8 +291,8 @@ export async function runUnified(opts = {}) {
 
   return new Promise((resolve) => {
     process.on("exit", () => {
+      // Web 常駐：TUI 結束時只收自己的 loopback OC 入口，不碰 detached 的 Web 行程
       stopServer();
-      stopWeb();
       resolve();
     });
   });
@@ -330,15 +352,14 @@ export function UnifiedFrame({ renderer, opts = {}, registerRefresh, getRefresh 
     // 終端選字由 OpenTUI 原生滑鼠選取處理（useMouse:true），這裡只負責把選取文字送進剪貼簿。
     if ((key.ctrl && n === "c") || (key.ctrl && key.shift && n === "c")) {
       if (doCopy()) return;
-      // 無選取：Ctrl+C 維持離開行為
+      // 無選取：Ctrl+C 維持離開行為（Web 常駐，不隨 TUI 關閉）
       try { stopServer(); } catch (_) {}
-      try { stopWeb(); } catch (_) {}
       try { renderer.destroy(); } catch (_) {}
       return;
     }
     if (n === "q") {
+      // 只關 TUI 本身與其 loopback OC 入口；Web 是獨立常駐服務，繼續在 24868 運行
       stopServer();
-      stopWeb();
       renderer.destroy();
     } else if (n === "r") {
       const fn = typeof getRefresh === "function" ? getRefresh() : null;

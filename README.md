@@ -40,7 +40,7 @@ minmon check-pool       # 測試各地區 stratum 端點、推薦最快的
 |---|---|
 | `--web` | 只啟動 Web 面板（預設 http://127.0.0.1:24868） |
 | `--no-web` | TUI 啟動時不要同時開 Web（預設兩者一起開） |
-| `--web-port <n>` | TUI 內嵌 Web 的連線埠（預設 24868） |
+| `--web-port <n>` | TUI 內嵌 Web 的連線埠（預設 24868）。Web 為獨立常駐服務：TUI 按 `q`／Ctrl+C 退出後仍在該埠繼續運行；重開 TUI 時若偵測到同埠已有自己的 Web 會直接重用，不再另起第二個 |
 | `--demo` | 示範資料 |
 | `--interval <秒>` | 更新間隔，預設 10 |
 | `--hl <0x..>` | Hyperliquid 帳戶地址（預設你的 Phantom EVM） |
