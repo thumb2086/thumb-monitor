@@ -75,21 +75,27 @@ function demoMiner(coin) {
 }
 
 /**
- * 出金收益速率（每天入帳量）：優先該幣 stats 的 past_24h 實績，24h 為 0 時退回 past_7d 平均。
- * source: "24h" | "7d" | null（拿不到速率）
+ * 出金收益速率（每天入帳量）：取「最近 24h 速率」與「7 天平均速率」兩者較慢者。
+ * 7 天平均已包含關機、打遊戲、算力不穩的時段（實際入帳被稀釋），
+ * 只看 24h 會在剛好滿速挖的那天低估出金時間；取 min 後，近一天滿速時用
+ * 7 天平均（source="7d"）、近一天因故偏低時用 24h（source="24h"），
+ * 兩邊缺一就用另一邊。source: "24h" | "7d" | null（拿不到速率）
  */
 function withdrawRatePerDay(stats) {
   if (!stats || !stats.rewarded) return { rate: 0, source: null };
   const r24 = parseFloat(stats.rewarded.past_24h || "0");
+  const r7avg = parseFloat(stats.rewarded.past_7d || "0") / 7;
+  if (r24 > 0 && r7avg > 0) {
+    return r24 <= r7avg ? { rate: r24, source: "24h" } : { rate: r7avg, source: "7d" };
+  }
   if (r24 > 0) return { rate: r24, source: "24h" };
-  const r7 = parseFloat(stats.rewarded.past_7d || "0");
-  if (r7 > 0) return { rate: r7 / 7, source: "7d" };
+  if (r7avg > 0) return { rate: r7avg, source: "7d" };
   return { rate: 0, source: null };
 }
 
 /**
  * 出金預估時間：剩餘門檻 ÷ 每日收益速率。
- * 速率取不到時用主幣 24h 實績 ×（該幣獎勵比例 ÷ 主幣獎勵比例）推估（source="ratio"）。
+ * 速率取不到時用主幣有效速率（24h/7d 較慢者）×（該幣獎勵比例 ÷ 主幣獎勵比例）推估（source="ratio"）。
  * status: ready 已達門檻 | estimating 推估中 | never 速率為 0（暫無入帳）| unknown 門檻未知。
  */
 function computeWithdrawEta(asset, ctx = {}) {
@@ -98,7 +104,8 @@ function computeWithdrawEta(asset, ctx = {}) {
   const threshold = parseFloat(asset?.threshold ?? asset?.min_withdrawal_threshold ?? "0") || 0;
   let { rate, source } = withdrawRatePerDay(ctx.statsByCoin?.[asset?.coin]);
   if (!(rate > 0) && ctx.mainStats && asset?.coin !== ctx.mainCoin) {
-    const mainRate = parseFloat(ctx.mainStats.rewarded?.past_24h || "0");
+    // 與主推估同一口徑：主幣有效速率也取 24h/7d 較慢者（已含不穩與關機稀釋）
+    const mainRate = withdrawRatePerDay(ctx.mainStats).rate;
     const ratio = parseFloat(asset?.reward_ratio ?? "0") || 0;
     const mainRatio = parseFloat(ctx.mainRatio ?? "0") || 0;
     if (mainRate > 0 && ratio > 0 && mainRatio > 0) {

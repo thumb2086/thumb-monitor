@@ -11,9 +11,12 @@ function check(label, cond) {
 }
 const NOW = 1700000000000;
 
-// 24h 速率優先
+// 兩者取較慢者：24h 0.5 < 7d 平均 1.0 → 用 24h
 let r = withdrawRatePerDay({ rewarded: { past_24h: "0.5", past_7d: "7" } });
-check("24h 速率優先", r.rate === 0.5 && r.source === "24h");
+check("24h/7d 取慢者(24h)", r.rate === 0.5 && r.source === "24h");
+// 近一天滿速 1.0、7 天平均 0.5（含關機/遊戲稀釋）→ 用 7d 平均
+r = withdrawRatePerDay({ rewarded: { past_24h: "1.0", past_7d: "3.5" } });
+check("24h/7d 取慢者(7d)", r.rate === 0.5 && r.source === "7d");
 // 24h 為 0 退回 7d 平均
 r = withdrawRatePerDay({ rewarded: { past_24h: "0", past_7d: "3.5" } });
 check("7d 平均備援", r.rate === 0.5 && r.source === "7d");
