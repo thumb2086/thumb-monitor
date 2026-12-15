@@ -5,7 +5,7 @@
 | 分頁 | 資料源 | 內容 |
 |---|---|---|
 | **Mining** | 本機 GPU（nvidia-smi）、SRBMiner/XMRig 本地 API、unMineable、Pearl 網路 | 算力、GPU 溫度/功耗/時脈、接受/拒絕 shares、池餘額與出金門檻、各幣出金預估時間、資產 |
-| **Trading** | Vest Markets API（本機 `vest_api.py info --json` 唯讀查詢）、Hyperliquid 公開 API、Solana RPC + Jupiter 價格、本機 `ml_lab`/`ml_live` 檔案 | Vest Funded 權益估約/累計盈虧/剩餘回撤額度/持倉（含 TP/SL 在簿狀態）、Hyperliquid 帳戶淨值、持倉與未實現損益、歷史勝率/已實現/手續/爆倉、Solana 現貨、ML 排行榜（變體設定×紙上帳戶，按權益排序，<30 筆平倉標「樣本不足」不排名，CHAMPION 列讀正式帳戶） |
+| **Trading** | Vest Markets API（本機 `vest_api.py info --json` 唯讀查詢）、Hyperliquid 公開 API、Solana RPC + Jupiter 價格、本機 `ml_lab`/`ml_live` 檔案 | Vest Funded 權益估約/累計盈虧/剩餘回撤額度/持倉（含 TP/SL 在簿狀態）、Hyperliquid 帳戶淨值、持倉與未實現損益、歷史勝率/已實現/手續/爆倉、Solana 現貨、ML 排行榜（變體設定×紙上帳戶，按權益排序，<30 筆平倉標「樣本不足」不排名，CHAMPION 列讀正式帳戶）。Web Trading 另有：5 秒即時報價層（價格/浮動損益/權益，JSON 結構與即時值分層不互相覆蓋）、15 秒更新 15m K 線（畫進場/TP/SL 水平線、關注清單可鎖定）、市場/績效兩頁自動輪播（預設 30 秒，`?rotate=N` 調整、`?rotate=0` 關閉並回到一般版面） |
 | **OC Stats** | opencode.db（monitor 原生資料層） | sessions/messages、Token 用量、花費、省下估算、各模型成本排行 |
 
 唯讀監控：**不持私鑰、不下單、不轉帳**。所有資料都是抓來看，沒有任何寫入交易或鏈上動作的程式碼。

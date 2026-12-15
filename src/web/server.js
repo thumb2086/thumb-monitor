@@ -100,6 +100,80 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // 即時報價：Vest 公開 exchangeInfo（免授權唯讀）→ symbol/displaySymbol/短名 → lastMid.price。
+  // 前端 5 秒輪詢、伺服器端再快取 5 秒，畫面價格與未實現損益共用同一來源。
+  if (u === "/api/mids") {
+    try {
+      const snap = await cachedApi("mids", 5000, async () => {
+        const r = await fetch("https://api-gateway.hz.vestmarkets.com/v3/exchangeInfo", { headers: { "User-Agent": "Mozilla/5.0" } });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const j = await r.json();
+        const out = {};
+        const put = (k, v) => { if (k && v !== undefined && v !== null && v !== "") out[String(k).toUpperCase()] = String(v); };
+        for (const s of (Array.isArray(j.symbols) ? j.symbols : [])) {
+          const price = s && s.lastMid ? s.lastMid.price : undefined;
+          if (price === undefined || price === null || price === "") continue;
+          const disp = String(s.displaySymbol || "").toUpperCase();
+          const sym = String(s.symbol || "").toUpperCase();
+          put(disp, price); put(sym, price);
+          put(disp.replace(/-USD-PERP$/, "").replace(/-PERP$/, ""), price);
+          put(sym.replace(/-USD-PERP$/, "").replace(/-PERP$/, ""), price);
+          put(disp.replace(/[^A-Z0-9]/g, ""), price);
+          put(sym.replace(/[^A-Z0-9]/g, ""), price);
+          put(disp.replace(/-PERP$/, "").replace(/-USD$/, ""), price);
+        }
+        out.ts = Date.now();
+        return out;
+      });
+      return sendJson(res, snap);
+    } catch (e) {
+      return sendJson(res, { error: e.message }, 502);
+    }
+  }
+
+  // K 線代理：加密貨幣走 Hyperliquid 主站；Vest 股票/商品（AAPL-PERP、GOLD-PERP 等）在主站
+  // 無此幣種時改走 HL xyz dex 備援。全部失敗回空陣列（HTTP 200），前端以即時報價畫平線退回。
+  if (u === "/api/candles") {
+    const q = new URL(req.url, "http://x").searchParams;
+    try {
+      const rows = await cachedApi("candles:" + req.url, 15000, async () => {
+        const raw = String(q.get("coin") || "ETH").toUpperCase().trim();
+        const interval = q.get("interval") || "15m";
+        const end = Date.now();
+        const bareOf = (x) => {
+          let t = String(x || "").toUpperCase().trim().replace(/-USD-PERP$/, "").replace(/-PERP$/, "").replace(/[^A-Z0-9]/g, "");
+          if (t.endsWith("USDC")) t = t.slice(0, -4);
+          return t || "ETH";
+        };
+        const XYZ_MAP = { AAPL: "xyz:AAPL", GOLD: "xyz:GOLD", GC: "xyz:GOLD", BRENT: "xyz:BRENTOIL", BZ: "xyz:BRENTOIL", BRENTOIL: "xyz:BRENTOIL", WTI: "xyz:CL", CL: "xyz:CL" };
+        const candidates = [];
+        if (raw.includes(":")) candidates.push(raw);
+        else {
+          const bare = bareOf(raw);
+          candidates.push(bare);
+          const xyz = XYZ_MAP[bare] || "xyz:" + bare;
+          if (!candidates.includes(xyz)) candidates.push(xyz);
+        }
+        for (const coin of candidates) {
+          try {
+            const r = await fetch("https://api.hyperliquid.xyz/info", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ type: "candleSnapshot", req: { coin, interval, startTime: end - 12 * 3600 * 1000, endTime: end } }),
+            });
+            if (!r.ok) continue;
+            const j = await r.json();
+            if (Array.isArray(j) && j.length) return j.slice(-48);
+          } catch (_) { /* 換下一個候選 */ }
+        }
+        return [];
+      });
+      return sendJson(res, rows);
+    } catch (e) {
+      return sendJson(res, [], 200);
+    }
+  }
+
   if (u === "/api/ocstats") {
     const q = new URL(req.url, "http://x").searchParams;
     req.url = `/api/stats?days=${q.get("days") || "7"}`;

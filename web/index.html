@@ -202,6 +202,32 @@
 .sortable{cursor:pointer;user-select:none}
 .sortable:hover{color:var(--text)}
 th.sorted{color:var(--text)}
+
+  /* ---------- 直播版面 + 兩頁輪播（參考 hl-status） ---------- */
+  .tpages{display:flex;flex-direction:column;min-height:0}
+  .chartgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;padding:12px}
+  .chartcard{background:rgba(255,255,255,.03);border:1px solid var(--border-soft);border-radius:10px;padding:10px 12px 8px;display:flex;flex-direction:column;min-height:0}
+  .chead{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}
+  .csym{font-weight:700;letter-spacing:.5px;font-size:12.5px}
+  .cprice{font-size:12.5px}
+  .cchg{font-size:11px}
+  canvas.chart{width:100%;height:130px;display:block}
+  body.live{height:100vh;min-height:0;overflow:hidden}
+  body.live .stage{max-width:none;height:auto;min-height:0;flex:1;padding:10px 20px 0;overflow:hidden}
+  body.live .head{margin-bottom:8px}
+  body.live .foot{display:none}
+  body.live #view{min-height:0;overflow:hidden}
+  body.live .tpages{height:100%;min-height:0}
+  body.live .tpage{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:auto}
+  body.live[data-tpage="market"] .tpage[data-tpage="perf"]{display:none}
+  body.live[data-tpage="perf"] .tpage[data-tpage="market"]{display:none}
+  @media (max-width:900px){
+    body.live{height:auto;overflow:auto}
+    body.live .stage{padding:14px 14px 48px}
+    body.live #view{overflow:visible}
+    body.live .tpage{overflow:visible}
+    canvas.chart{height:200px}
+  }
 </style>
 </head>
 <body>
@@ -244,7 +270,12 @@ th.sorted{color:var(--text)}
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-  const state = { tab: "mining", data: {}, loading: false, error: null, updated: null, ocDays: 7, sortKey: "cost", sortDir: -1 };
+  // 輪播秒數：URL ?rotate=N 可調（0 = 關閉），預設 30 秒（參考 hl-status 兩頁輪播）
+  const ROT = (() => { try { const v = new URLSearchParams(location.search).get("rotate"); if (v === null) return 30; const n = parseInt(v, 10); return isNaN(n) ? 30 : Math.max(0, n); } catch { return 30; } })();
+  const state = { tab: "mining", data: {}, loading: false, error: null, updated: null, ocDays: 7, sortKey: "cost", sortDir: -1,
+    rotateSec: ROT, tpage: "market", rotAt: 0, rotTimer: null, rotBarTimer: null,
+    chartSymbols: [], chartLock: (() => { try { return localStorage.getItem("minmon.chartLock") === "1"; } catch { return false; } })(),
+    midHist: {}, lastMid: {}, vestBase: null };
   const META = {
     mining: { title: "Mining", sub: "GPU 算力與 Pearl 網路", accent: "#f5a524" },
     trading: { title: "Trading", sub: "Vest Funded · Hyperliquid · Solana", accent: "#34d399" },
@@ -274,6 +305,10 @@ th.sorted{color:var(--text)}
     return sameDay ? `${p(d.getHours())}:${p(d.getMinutes())}` : `${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
   };
   const ago = (ts) => { if (!ts) return "—"; const s = Math.max(0, (Date.now() - Number(ts)) / 1000); if (s < 60) return Math.floor(s) + "s"; if (s < 3600) return Math.floor(s / 60) + "m"; if (s < 86400) return Math.floor(s / 3600) + "h"; return Math.floor(s / 86400) + "d"; };
+  // 幣種短名正規化：xyz:AAPL → AAPL、BTC-PERP → BTC、AAPL-USD-PERP → AAPL（持倉與關注清單共用）
+  const symOf = (c) => { let s = String(c || "").toUpperCase().trim(); if (s.includes(":")) s = s.split(":").pop(); s = s.replace(/-USD-PERP$/, "").replace(/-PERP$/, "").replace(/[^A-Z0-9]/g, "").replace(/USDC$/, ""); return s; };
+  // 即時報價對照表查找：同一個幣可能以 BTC / BTC-PERP / BTC-USD-PERP / BTCUSDC 出現
+  const midLookup = (map, sym) => { if (!map || typeof map !== "object") return undefined; for (const c of [sym, sym + "-PERP", sym + "-USD-PERP", sym + "USD", sym + "USDC"]) { const v = map[c]; if (v !== undefined && v !== null && v !== "") { const n = Number(v); if (isFinite(n)) return n; } } return undefined; };
   const cls = (n) => n > 0 ? "up" : n < 0 ? "down" : "";
   const sgn = (n, d = 2) => (n == null || !isFinite(n)) ? "—" : (n > 0 ? "+" : n < 0 ? "-" : "") + "$" + Math.abs(Number(n)).toFixed(d);
 
@@ -522,31 +557,36 @@ th.sorted{color:var(--text)}
       ${toks.length ? `<table style="margin-top:8px"><thead><tr><th>Token</th><th class="r">數量</th><th class="r">價值</th></tr></thead><tbody>${tokRows}</tbody></table>` : `<div class="empty" style="padding:16px 0">無代幣</div>`}
     </div>`;
 
+    // 權益基準（單一來源）：JSON 的 equityEst（可用＋抵押），即時層只疊加「未實現損益」這一項，
+    // 不與 JSON 的其他權益欄位重複計算。
+    state.vestBase = vest && vest.equityEst != null ? Number(vest.equityEst) : null;
+
     const vestPanel = (() => {
       if (!vest) return panel("Vest Funded（回撤額度制）", "", empty("尚無 Vest 資料"));
       const vpos = vest.positions || [];
       const prot = (arr) => { const x = (arr || [])[0]; return x ? `${usd(parseFloat(x.triggerPrice), 2)} <span class="muted">(${esc(x.status || "")})</span>` : "—"; };
-      const rows = vpos.map((p) => `<tr>
+      const rows = vpos.map((p) => `<tr data-vest-row="${esc(p.positionId || p.symbol)}" data-vest-sym="${esc(symOf(p.symbol))}" data-vest-side="${esc(p.side || "long")}" data-vest-qty="${esc(String(p.quantity ?? 0))}" data-vest-entry="${esc(String(p.openPrice ?? 0))}">
         <td><span class="coin">${esc(p.symbol)}</span></td>
         <td><span class="side ${p.side === "short" ? "short" : "long"}">${esc(p.side || "")}</span></td>
         <td class="r mono">${nf(p.quantity, 5)}</td>
         <td class="r mono">${nf(p.openPrice, 2)}</td>
+        <td class="r mono" data-live="mark">${state.lastMid[symOf(p.symbol)] !== undefined ? nf(state.lastMid[symOf(p.symbol)], state.lastMid[symOf(p.symbol)] < 1 ? 4 : 2) : "–"}</td>
+        <td class="r mono" data-live="upnl">–</td>
         <td class="r mono">${prot(p.takeProfits)}</td>
         <td class="r mono">${prot(p.stopLosses)}</td>
         <td class="r mono">${p.leverage ? esc(p.leverage) + "x" : "—"}</td>
-        <td class="r mono">${usd(p.collateral, 2)}</td>
-        <td class="r mono muted">${usd(p.fee, 3)}</td>
+        <td class="r mono">${usd(p.collateral, 2)}<div class="muted" style="font-size:10.5px">費 ${usd(p.fee, 3)}</div></td>
       </tr>`).join("");
       const table = vpos.length
-        ? `<table><thead><tr><th>標的</th><th>方向</th><th class="r">數量</th><th class="r">進場</th><th class="r">TP</th><th class="r">SL</th><th class="r">槓桿</th><th class="r">抵押</th><th class="r">費</th></tr></thead><tbody>${rows}</tbody></table>`
+        ? `<table><thead><tr><th>標的</th><th>方向</th><th class="r">數量</th><th class="r">進場</th><th class="r">即時</th><th class="r">浮動</th><th class="r">TP</th><th class="r">SL</th><th class="r">槓桿</th><th class="r">抵押</th></tr></thead><tbody>${rows}</tbody></table>`
         : empty("目前無持倉");
       const sum = `<div style="display:flex;gap:18px;flex-wrap:wrap;padding:12px 14px 0" class="mono">
         <span>狀態 <b>${vest.mainTokenExpired ? "主token過期·唯讀快取" : vest.state === "error" ? `讀取失敗：${esc(vest.error || "")}` : "連線正常"}</b></span>
-        <span>權益估約 <b>${usd(vest.equityEst, 2)}</b></span>
-        <span>累計盈虧 <b class="${cls(vest.pnlCum)}">${sgn(vest.pnlCum, 2)}</b></span>
-        <span>剩餘回撤額度 <b>${usd(vest.ddRemaining, 2)}</b> <span class="muted">(地板 ${usd(vest.floor, 0)})</span></span>
+        <span>權益估約 <b id="vestEq">${usd(vest.equityEst, 2)}</b></span>
+        <span>累計盈虧 <b id="vestPnl" class="${cls(vest.pnlCum)}">${sgn(vest.pnlCum, 2)}</b></span>
+        <span>剩餘回撤額度 <b id="vestDd">${vest.ddRemaining != null ? usd(vest.ddRemaining, 2) : "–"}${vest.floor != null ? ` <span class="muted">(地板 ${usd(vest.floor, 0)})</span>` : ""}</b></span>
         <span>可用/抵押 ${usd(vest.balance, 2)} / ${usd(vest.collateral, 2)}</span></div>`;
-      return `<div class="grid" style="margin-bottom:12px">${panel("Vest Funded（回撤額度制）", `${vpos.length} 持倉 · ${vest.ordersCount || 0} 掛單`, sum + table)}</div>`;
+      return `<div class="grid" style="margin-bottom:12px">${panel("Vest Funded（回撤額度制）", `${vpos.length} 持倉 · ${vest.ordersCount || 0} 掛單 · ${vest.at ? "更新 " + clock(vest.at) : ""}`, sum + table)}</div>`;
     })();
 
     // ML 排行榜（ml_lab 紙上帳戶 × variants 設定；CHAMPION 列讀 ml_live 正式帳戶）
@@ -570,16 +610,33 @@ th.sorted{color:var(--text)}
       </tr>`).join("")}</tbody></table>`
       : empty("尚無排行榜資料");
 
-    return `<div class="kpis">${kp}</div>
-      ${eqPanel}
-      ${vestPanel}
-      <div class="grid" style="margin-bottom:12px">${panel("Hyperliquid 持倉", pos.length ? `${pos.length} 筆` : "", posTable)}</div>
-      <div class="grid two" style="margin-bottom:12px">
-        ${panel("各標的損益", "", bcTable)}
-        ${panel("Solana 現貨", sol.address ? `<span title="${esc(sol.address)}">${esc(String(sol.address).slice(0, 6))}…${esc(String(sol.address).slice(-4))}</span>` : "", solBody)}
+    // 關注幣種（圖表）：持倉幣優先（Vest → HL），其次 BTC/ETH；鎖定時維持現有清單不被自動改寫
+    const autoSyms = [];
+    const addAuto = (x) => { const y = symOf(x); if (y && !autoSyms.includes(y)) autoSyms.push(y); };
+    ((vest && vest.positions) || []).forEach((p) => addAuto(p.symbol));
+    pos.forEach((p) => addAuto(p.coin));
+    if (!state.chartLock || !(state.chartSymbols || []).length) {
+      state.chartSymbols = [...autoSyms, "BTC", "ETH"].filter((v, i, arr) => v && arr.indexOf(v) === i).slice(0, 4);
+    }
+    const chartSyms = state.chartSymbols || [];
+    const px0 = (x) => (state.lastMid[x] !== undefined ? nf(state.lastMid[x], state.lastMid[x] < 1 ? 4 : 2) : "–");
+    const chartPanel = `<div class="grid" style="margin-bottom:12px">${panel("走勢圖 · 15m", `<span class="seg" id="watchLock"><button data-lock="1" aria-pressed="${state.chartLock}">${state.chartLock ? "鎖定" : "自動"}</button></span>`, `<div class="chartgrid">${chartSyms.map((x) => `<div class="chartcard"><div class="chead"><span class="csym">${esc(x)}</span><span><span class="cprice mono" id="px-${esc(x)}">${px0(x)}</span> <span class="cchg" id="chg-${esc(x)}"></span></span></div><canvas class="chart" id="cv-${esc(x)}"></canvas></div>`).join("")}</div>`)}</div>`;
+
+    return `<div class="tpages">
+      <div class="tpage" data-tpage="market">
+        ${vestPanel}
+        <div class="grid" style="margin-bottom:12px">${panel("Hyperliquid 持倉", pos.length ? `${pos.length} 筆` : "", posTable)}</div>
+        ${chartPanel}
+        <div class="grid" style="margin-bottom:12px">${panel("Solana 現貨", sol.address ? `<span title="${esc(sol.address)}">${esc(String(sol.address).slice(0, 6))}…${esc(String(sol.address).slice(-4))}</span>` : "", solBody)}</div>
       </div>
-      <div class="grid" style="margin-bottom:12px">${panel("ML 排行榜", `${mlRows.length} 變體 · 權益排序 · <${ml.minSample || 30} 筆不排名`, mlTable)}</div>
-      <div class="grid">${panel("最近成交", fills.length ? `${fills.length} 筆` : "", fillTable)}</div>`;
+      <div class="tpage" data-tpage="perf">
+        <div class="kpis">${kp}</div>
+        ${eqPanel}
+        <div class="grid two" style="margin-bottom:12px">${panel("各標的損益", "", bcTable)}</div>
+        <div class="grid" style="margin-bottom:12px">${panel("ML 排行榜", `${mlRows.length} 變體 · 權益排序 · <${ml.minSample || 30} 筆不排名`, mlTable)}</div>
+        <div class="grid">${panel("最近成交", fills.length ? `${fills.length} 筆` : "", fillTable)}</div>
+      </div>
+    </div>`;
   }
 
   // ---------- oc stats ----------
@@ -919,6 +976,10 @@ th.sorted{color:var(--text)}
       const s = state.data.mining?.data || state.data.mining;
       if (s?.hasCreds != null) chips.push(`<span class="chip ${s.hasCreds ? "on" : "off"}">${s.hasCreds ? "unMineable 已連線" : "unMineable 未設定"}</span>`);
     }
+    if (state.tab === "trading" && state.rotateSec > 0) {
+      chips.push(`<div class="seg" id="pageSeg"><button data-page="market" aria-pressed="${state.tpage === "market"}">市場</button><button data-page="perf" aria-pressed="${state.tpage === "perf"}">績效</button></div>`);
+      chips.push(`<span class="chip" style="position:relative;overflow:hidden">輪播 ${state.rotateSec}s<i id="rotBar" style="position:absolute;left:0;bottom:0;height:2px;width:0;background:var(--trade)"></i></span>`);
+    }
     $("#headChips").innerHTML = chips.join("");
 
     document.querySelectorAll(".tab").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === state.tab)));
@@ -926,12 +987,174 @@ th.sorted{color:var(--text)}
 
     const d = state.data[state.tab];
     $("#view").innerHTML = d ? VIEWS[state.tab](d) : `<div class="panel"><div class="empty">載入中…</div></div>`;
+    // 直播版面/輪播套用 + 即時報價層（5 秒）與 K 線（15 秒）：JSON 只負責結構與決策欄位，
+    // 價格/浮動損益/圖表標頭由即時層更新，兩層不寫同一欄位（參考 hl-status 的分層）。
+    applyTradingPage();
+    if (state.tab === "trading" && d) {
+      ensureRotation();
+      pollMids();
+    }
 
     const seg = $("#daysSeg");
     if (seg) seg.addEventListener("click", (e) => {
       const b = e.target.closest("button[data-days]"); if (!b) return;
       state.ocDays = parseInt(b.dataset.days, 10); load("oc");
     });
+  }
+
+  // ---------- 即時層 / 圖表 / 輪播 ----------
+  function applyTradingPage() {
+    const live = state.tab === "trading" && state.rotateSec > 0;
+    document.body.classList.toggle("live", live);
+    if (live) document.body.dataset.tpage = state.tpage; else delete document.body.dataset.tpage;
+    document.querySelectorAll("#pageSeg button[data-page]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.page === state.tpage)));
+    // 切回市場頁時重畫 K 線（隱藏頁的 canvas 寬度為 0，畫不出來）。
+    // 直接呼叫不用 requestAnimationFrame：讀 clientWidth 會即時完成版面計算，
+    // 且在無頭/虛擬時間環境下 rAF 不一定在下次 dump 前執行（實測會隨機漏畫）。
+    if (state.tab === "trading" && (!live || state.tpage === "market")) (state.chartSymbols || []).forEach(drawChart);
+  }
+
+  function ensureRotation() {
+    if (state.rotateSec <= 0 || state.rotTimer) return;
+    state.rotAt = Date.now();
+    state.rotTimer = setInterval(() => {
+      if (document.hidden || state.tab !== "trading") return;
+      state.tpage = state.tpage === "market" ? "perf" : "market";
+      state.rotAt = Date.now();
+      applyTradingPage();
+    }, Math.max(5, state.rotateSec) * 1000);
+    state.rotBarTimer = setInterval(() => {
+      const bar = document.getElementById("rotBar");
+      if (!bar) return;
+      bar.style.width = (Math.min(1, (Date.now() - state.rotAt) / (state.rotateSec * 1000)) * 100).toFixed(1) + "%";
+    }, 1000);
+  }
+
+  // 三點中位數：濾掉單次跳價（沿用 hl-status 行為）
+  function medianPush(sym, price) {
+    const h = (state.midHist[sym] || (state.midHist[sym] = []));
+    h.push(price);
+    if (h.length > 3) h.shift();
+    const s = [...h].sort((a, b) => a - b);
+    return s[Math.floor(s.length / 2)];
+  }
+
+  async function pollMids() {
+    if (state.tab !== "trading" || document.hidden) return;
+    try {
+      const m = await fetchJson("/api/mids");
+      if (!m || m.error) return;
+      for (const sym of state.chartSymbols || []) {
+        const raw = midLookup(m, sym);
+        if (raw === undefined) continue;
+        const med = medianPush(sym, raw);
+        state.lastMid[sym] = med;
+        const pxEl = document.getElementById("px-" + sym);
+        if (pxEl) pxEl.textContent = nf(med, med < 1 ? 4 : 2);
+      }
+      applyVestLive();
+    } catch (_) { /* 報價失敗不影響既有畫面 */ }
+  }
+
+  function applyVestLive() {
+    const rows = document.querySelectorAll("[data-vest-row]");
+    if (!rows.length) return;
+    let uSum = 0;
+    let any = false;
+    rows.forEach((tr) => {
+      const mark = state.lastMid[tr.dataset.vestSym];
+      const markEl = tr.querySelector('[data-live="mark"]');
+      const uEl = tr.querySelector('[data-live="upnl"]');
+      if (mark === undefined) { if (markEl) markEl.textContent = "–"; if (uEl) uEl.textContent = "–"; return; }
+      any = true;
+      const entry = Number(tr.dataset.vestEntry) || 0;
+      const qty = Math.abs(Number(tr.dataset.vestQty)) || 0;
+      const dir = tr.dataset.vestSide === "short" ? -1 : 1;
+      const u = (mark - entry) * qty * dir;
+      uSum += u;
+      if (markEl) markEl.textContent = nf(mark, mark < 1 ? 4 : 2);
+      if (uEl) { uEl.textContent = sgn(u, 3); uEl.className = "r mono " + cls(u); }
+    });
+    // 權益 = 基準（JSON equityEst）＋即時未實現；單一來源相加，不重複計算其他權益欄位
+    if (any && state.vestBase != null && isFinite(state.vestBase)) {
+      const eq = state.vestBase + uSum;
+      const eqEl = $("#vestEq"); if (eqEl) eqEl.textContent = usd(eq, 2);
+      const pnEl = $("#vestPnl"); if (pnEl) { pnEl.textContent = sgn(eq - 500, 2); pnEl.className = cls(eq - 500); }
+      const ddEl = $("#vestDd"); if (ddEl) ddEl.textContent = `${usd(eq - 490, 2)} (地板 $490)`;
+    }
+  }
+
+  function levelsFor(sym) {
+    const d = state.data.trading;
+    const s = d?.data || d || {};
+    const vp = ((s.vest || {}).positions || []).find((p) => symOf(p.symbol) === sym);
+    if (vp) return {
+      entry: Number(vp.openPrice) || null,
+      tp: Number(((vp.takeProfits || [])[0] || {}).triggerPrice) || null,
+      sl: Number(((vp.stopLosses || [])[0] || {}).triggerPrice) || null,
+    };
+    const hp = ((s.hyper || {}).positions || []).find((p) => symOf(p.coin) === sym);
+    return { entry: hp ? Number(hp.entry) || null : null, tp: null, sl: null };
+  }
+
+  function drawCandles(cv, rows, sym) {
+    const dpr = window.devicePixelRatio || 1;
+    const W = cv.clientWidth || 600, H = cv.clientHeight || 130;
+    cv.width = W * dpr; cv.height = H * dpr;
+    const g = cv.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    const padR = 64, padT = 8, padB = 16, padL = 4;
+    let mn = Infinity, mx = -Infinity;
+    rows.forEach((r) => { mn = Math.min(mn, +r.l); mx = Math.max(mx, +r.h); });
+    const lv = levelsFor(sym);
+    [lv.entry, lv.tp, lv.sl].forEach((v) => { if (v) { mn = Math.min(mn, v); mx = Math.max(mx, v); } });
+    if (!(mx > mn)) mx = mn * 1.01 + 0.001;
+    const span = (mx - mn) * 1.12, mid = (mx + mn) / 2;
+    mn = mid - span / 2; mx = mid + span / 2;
+    const iw = W - padL - padR, ih = H - padT - padB;
+    const X = (i) => padL + iw * (i / (rows.length - 1 || 1));
+    const Y = (v) => padT + ih * (1 - (v - mn) / (mx - mn));
+    g.strokeStyle = "rgba(255,255,255,.07)"; g.lineWidth = 1; g.fillStyle = "rgba(147,160,184,.9)"; g.font = "10px ui-monospace,monospace";
+    for (let i = 0; i <= 3; i++) { const v = mn + (mx - mn) * i / 3, y = Y(v); g.beginPath(); g.moveTo(padL, y); g.lineTo(padL + iw, y); g.stroke(); g.fillText(nf(v, v < 1 ? 4 : 1), padL + iw + 5, y + 3); }
+    const bw = Math.max(2, (iw / rows.length) * 0.62);
+    rows.forEach((r, i) => {
+      const o = +r.o, hh = +r.h, l = +r.l, c = +r.c;
+      const col = c >= o ? "#2ee6a8" : "#fb7185";
+      g.strokeStyle = col; g.fillStyle = col;
+      g.beginPath(); g.moveTo(X(i), Y(hh)); g.lineTo(X(i), Y(l)); g.stroke();
+      const y1 = Y(Math.max(o, c)), y2 = Y(Math.min(o, c));
+      g.fillRect(X(i) - bw / 2, y1, bw, Math.max(1, y2 - y1));
+    });
+    const lastC = Number(rows[rows.length - 1].c);
+    g.strokeStyle = "rgba(110,168,255,.85)"; g.setLineDash([5, 4]);
+    g.beginPath(); g.moveTo(padL, Y(lastC)); g.lineTo(padL + iw, Y(lastC)); g.stroke(); g.setLineDash([]);
+    const hline = (v, col, label) => { if (!v) return; const y = Y(v); g.strokeStyle = col; g.setLineDash([6, 4]); g.lineWidth = 1.4; g.beginPath(); g.moveTo(padL, y); g.lineTo(padL + iw, y); g.stroke(); g.setLineDash([]); g.fillStyle = col; g.font = "bold 10px ui-sans-serif"; g.fillText(label, padL + 4, y - 4); };
+    hline(lv.entry, "rgba(255,255,255,.75)", "進場 " + lv.entry);
+    hline(lv.tp, "#2ee6a8", "止盈 " + lv.tp);
+    hline(lv.sl, "#fb7185", "止損 " + lv.sl);
+    g.fillStyle = "rgba(110,168,255,.95)"; g.fillRect(padL + iw + 2, Y(lastC) - 9, 58, 15);
+    g.fillStyle = "#06121f"; g.font = "bold 10px ui-monospace,monospace"; g.fillText(nf(lastC, lastC < 1 ? 4 : 1), padL + iw + 5, Y(lastC) + 2);
+  }
+
+  function drawFlat(sym, cv) {
+    const px = state.lastMid[sym];
+    if (px === undefined || px === null || !isFinite(px)) return;
+    drawCandles(cv, [{ o: px, h: px, l: px, c: px }, { o: px, h: px, l: px, c: px }], sym);
+  }
+
+  function drawChart(sym) {
+    const cv = document.getElementById("cv-" + sym);
+    if (!cv || !cv.clientWidth) return;
+    fetchJson(`/api/candles?coin=${encodeURIComponent(sym)}&interval=15m&t=${Date.now()}`).then((rows) => {
+      if (!Array.isArray(rows) || !rows.length) { drawFlat(sym, cv); return; }
+      drawCandles(cv, rows, sym);
+      const last = rows[rows.length - 1], prev = rows[rows.length - 2];
+      const lp = Number(last.c);
+      const pxEl = document.getElementById("px-" + sym);
+      if (pxEl && state.lastMid[sym] === undefined) pxEl.textContent = nf(lp, lp < 1 ? 4 : 2);
+      const chEl = document.getElementById("chg-" + sym);
+      if (chEl && prev) { const ch = (lp / Number(prev.c) - 1) * 100; chEl.textContent = (ch >= 0 ? "+" : "") + ch.toFixed(2) + "%"; chEl.className = "cchg mono " + (ch >= 0 ? "up" : "down"); }
+    }).catch(() => drawFlat(sym, cv));
   }
 
   // ---------- wiring ----------
@@ -945,6 +1168,10 @@ th.sorted{color:var(--text)}
   }
   document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => go(b.dataset.tab)));
   document.addEventListener("click", (e) => {
+    const pg = e.target.closest && e.target.closest("#pageSeg button[data-page]");
+    if (pg) { state.tpage = pg.dataset.page; state.rotAt = Date.now(); applyTradingPage(); return; }
+    const lk = e.target.closest && e.target.closest("[data-lock]");
+    if (lk) { state.chartLock = !state.chartLock; try { localStorage.setItem("minmon.chartLock", state.chartLock ? "1" : "0"); } catch (_) {} render(); return; }
     const th = e.target.closest && e.target.closest("[data-sort]");
     if (!th) return;
     const k = th.dataset.sort;
@@ -964,6 +1191,10 @@ th.sorted{color:var(--text)}
 
   // auto refresh（只更新目前分頁，不影響其他分頁的快取）
   setInterval(() => { if (!document.hidden) load(state.tab, { silent: true }); }, 10000);
+  // 即時報價層：5 秒更新圖表標頭價與 Vest 持倉浮動損益（JSON 結構由 10 秒輪詢提供，兩層不覆蓋同一欄位）
+  setInterval(() => { if (!document.hidden) pollMids(); }, 5000);
+  // K 線：15 秒重畫（只在市場頁可見時）
+  setInterval(() => { if (!document.hidden && state.tab === "trading" && (state.rotateSec === 0 || state.tpage === "market")) (state.chartSymbols || []).forEach(drawChart); }, 15000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) load(state.tab, { silent: true }); });
 
   // boot: hash > sessionStorage > mining
