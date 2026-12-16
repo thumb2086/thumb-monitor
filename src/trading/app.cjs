@@ -407,11 +407,11 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
               const stt = padEndDisp(`${String(r.closes).padStart(3)} 筆 ${r.winRate != null ? r.winRate.toFixed(0) : "–"}% 期 ${r.expectancy != null ? money(r.expectancy, 2) : "–"}`, 24);
               const eq = `${usd(r.equity).padStart(9)} ${r.drawdownPct != null ? "DD " + r.drawdownPct.toFixed(1).padStart(4) + "%" : "DD    –"}`;
               const cfg = `thr ${r.threshold ?? "–"} ${r.mkt ? "mkt+" : "mkt-"} L${r.leaves ?? "?"} SL ${r.sl != null ? (r.sl * 100).toFixed(0) + "%" : "–"} TP ${r.tp != null ? (r.tp * 100).toFixed(0) + "%" : "–"}${r.sides ? " " + r.sides : ""}`;
-              const baseW = 8 + 18 + vw(eq) + 2;
+              const baseW = 9 + 18 + vw(eq) + 1;
               const showStt = innerW >= baseW + 24;
               const cfgW = Math.max(0, innerW - baseW - (showStt ? 24 : 0));
               const parts = [
-                h("span", { key: "rk", fg: r.rank != null ? C.cyan : C.dim }, padEndDisp(rk, 8)),
+                h("span", { key: "rk", fg: r.rank != null ? C.cyan : C.dim }, padEndDisp(rk, 8) + " "),
                 h("span", { key: "src", fg: C.text }, padEndDisp(truncDisp(src, 18), 18)),
               ];
               if (cfgW >= 14) parts.push(h("span", { key: "cfg", fg: C.dim }, padEndDisp(truncDisp(cfg, cfgW), cfgW)));
