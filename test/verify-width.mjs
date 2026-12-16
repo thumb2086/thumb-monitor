@@ -145,7 +145,9 @@ for (const w of [160, 80, 56]) {
   const fill = lineWith(tf, "23:44");
   check(`trading@${w} 成交列單行（時間與方向價格同行）`, fill.includes("SELL") && fill.includes("$"));
   check(`trading@${w} Vest 面板存在（與 Hyperliquid 並存）`, tf.includes("Vest Funded") && tf.includes("剩餘回撤額度"));
-  check(`trading@${w} ML 排行榜存在（CHAMPION 列與低樣本標註）`, tf.includes("ML 排行榜") && tf.includes("CHAMPION") && tf.includes("低樣本"));
+  check(`trading@${w} ML 排行榜存在（CHAMPION 列與樣本不足標註）`, tf.includes("ML 排行榜") && tf.includes("CHAMPION") && tf.includes("樣本不足"));
+  const mlEq = lineWith(tf, "v15");
+  check(`trading@${w} ML 列保留尾端權益（不被設定欄截斷）`, mlEq.includes("1,014.70") || mlEq.includes("1014.70"));
   if (w >= 80) {
     const vpos = lineWith(tf, "ETH-PERP");
     check(`trading@${w} Vest 持倉列單行（TP/SL 與 awaiting 同行）`, vpos.includes("TP $1483.60") && vpos.includes("SL $1472.00") && vpos.includes("awaiting"));

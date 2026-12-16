@@ -400,21 +400,24 @@ function App({ data, interval, loading, error, width = 100, height = 40, sbRef }
             "box",
             { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
             ...(ml.rows || []).map((r) => {
-              const rk = r.rank != null ? `#${r.rank}` : "低樣本";
-              const feat = `${r.mkt ? "mkt+" : "mkt-"} L${r.leaves ?? "?"}`;
-              const cfg = `SL ${r.sl != null ? (r.sl * 100).toFixed(0) + "%" : "–"} TP ${r.tp != null ? (r.tp * 100).toFixed(0) + "%" : "–"}`;
-              const stt = `${String(r.closes).padStart(3)} 筆 ${r.winRate != null ? r.winRate.toFixed(0).padStart(3) : " –"}% 期 ${r.expectancy != null ? money(r.expectancy, 2) : "–"}`;
-              const eq = `${usd(r.equity)} ${r.drawdownPct != null ? `DD ${r.drawdownPct.toFixed(1)}%` : ""}`;
+              // 依實際寬度配置欄位（固定硬編寬度會在中等寬度把尾端權益整段切掉）：
+              // 先保底 rank + id/來源 + 權益，寬度有餘再放狀態與完整設定。
+              const rk = r.rank != null ? `#${r.rank}` : "樣本不足";
               const src = `${r.id} ${r.source}${r.championLive ? "·live" : ""}`;
-              return h(
-                "text",
-                { key: r.id, wrapMode: "none", truncate: true, fg: C.text },
-                h("span", { fg: r.rank != null ? C.cyan : C.dim }, padEndDisp(rk, 7)),
-                h("span", { fg: C.text }, padEndDisp(truncDisp(src, 16), 16)),
-                h("span", { fg: C.dim }, `${padEndDisp(truncDisp(`${feat} thr ${r.threshold ?? "–"} ${cfg}${r.sides ? " " + r.sides : ""}`, 34), 34)} `),
-                h("span", { fg: C.text }, `${stt} `),
-                h("span", { fg: pnlColor((r.equity ?? 0) - 1000) }, eq)
-              );
+              const stt = padEndDisp(`${String(r.closes).padStart(3)} 筆 ${r.winRate != null ? r.winRate.toFixed(0) : "–"}% 期 ${r.expectancy != null ? money(r.expectancy, 2) : "–"}`, 24);
+              const eq = `${usd(r.equity).padStart(9)} ${r.drawdownPct != null ? "DD " + r.drawdownPct.toFixed(1).padStart(4) + "%" : "DD    –"}`;
+              const cfg = `thr ${r.threshold ?? "–"} ${r.mkt ? "mkt+" : "mkt-"} L${r.leaves ?? "?"} SL ${r.sl != null ? (r.sl * 100).toFixed(0) + "%" : "–"} TP ${r.tp != null ? (r.tp * 100).toFixed(0) + "%" : "–"}${r.sides ? " " + r.sides : ""}`;
+              const baseW = 8 + 18 + vw(eq) + 2;
+              const showStt = innerW >= baseW + 24;
+              const cfgW = Math.max(0, innerW - baseW - (showStt ? 24 : 0));
+              const parts = [
+                h("span", { key: "rk", fg: r.rank != null ? C.cyan : C.dim }, padEndDisp(rk, 8)),
+                h("span", { key: "src", fg: C.text }, padEndDisp(truncDisp(src, 18), 18)),
+              ];
+              if (cfgW >= 14) parts.push(h("span", { key: "cfg", fg: C.dim }, padEndDisp(truncDisp(cfg, cfgW), cfgW)));
+              if (showStt) parts.push(h("span", { key: "stt", fg: C.text }, stt));
+              parts.push(h("span", { key: "eq", fg: pnlColor((r.equity ?? 0) - 1000) }, eq));
+              return h("text", { key: r.id, wrapMode: "none", truncate: true, fg: C.text }, ...parts);
             })
           )
     ),
