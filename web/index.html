@@ -670,17 +670,34 @@ th.sorted{color:var(--text)}
       const rev = (a) => [...(a || [])].reverse();
       const tipAt = (i) => `${labels[i] || ""} · ${nf(rev(tr.sessions)[i] || 0)} sessions · In ${big(rev(tr.input)[i] || 0)} / Out ${big(rev(tr.output)[i] || 0)} · 推理 ${big(rev(tr.reasoning)[i] || 0)} · Cache ${big(rev(tr.cacheRead)[i] || 0)} · ${usd(rev(tr.cost)[i] || 0, 3)}`;
       const mini = (arr, fmt, bg) => {
-        const vals = rev(arr);
+        // 天數太多（如 all=357 天）時每根柱子會被 3px 間距壓成 0 寬而整片空白，
+        // 故超過 48 天先分桶彙總（每桶加總，桶寬 = ceil(n/48)），軸標籤顯示桶的起迄日。
+        const raw = rev(arr);
+        const bucket = raw.length > 48 ? Math.ceil(raw.length / 48) : 1;
+        const vals = bucket === 1 ? raw : (() => {
+          const out = [];
+          for (let i = 0; i < raw.length; i += bucket) {
+            let s = 0;
+            for (const v of raw.slice(i, i + bucket)) s += Number(v) || 0;
+            out.push(s);
+          }
+          return out;
+        })();
+        const labAt = (i) => {
+          if (bucket === 1) return labels[i] || "";
+          const a = labels[i * bucket], b = labels[Math.min((i + 1) * bucket - 1, labels.length - 1)];
+          return !a ? b || "" : a === b ? a : `${a}–${b}`;
+        };
         const m = Math.max(0, ...vals);
         const showVal = vals.length <= 14;
-        const bars = vals.map((v, i) => `<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;min-width:0" title="${esc(tipAt(i))}">
+        const bars = vals.map((v, i) => `<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;min-width:0" title="${esc(labAt(i))}${bucket > 1 ? `（${bucket} 天合計）` : ""}">
           <div class="mono" style="font-size:9px;color:var(--dim)">${showVal && v ? fmt(v) : ""}</div>
           <div style="width:100%;height:${m > 0 ? Math.max(2, Math.round((v / m) * 64)) : 2}px;background:${bg};border-radius:2px 2px 0 0"></div>
         </div>`).join("");
-        const last = labels.length - 1;
+        const last = vals.length - 1;
         const mid = Math.floor(last / 2);
-        const foot = vals.length > 1 ? `<div style="display:flex;justify-content:space-between;margin-top:4px"><span class="mono" style="font-size:9.5px;color:var(--faint)">${esc(labels[0] || "")}</span><span class="mono" style="font-size:9.5px;color:var(--faint)">${esc(labels[mid] || "")}</span><span class="mono" style="font-size:9.5px;color:var(--faint)">${esc(labels[last] || "")}</span></div>` : "";
-        return `<div><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px"><span style="font-size:11px;color:var(--muted)">max</span><span class="num" style="font-size:12px">${fmt(m)}</span></div><div style="display:flex;align-items:stretch;gap:3px;height:80px;border-bottom:1px solid var(--border-soft);padding-bottom:6px">${bars}</div>${foot}</div>`;
+        const foot = vals.length > 1 ? `<div style="display:flex;justify-content:space-between;margin-top:4px"><span class="mono" style="font-size:9.5px;color:var(--faint)">${esc(labAt(0))}</span><span class="mono" style="font-size:9.5px;color:var(--faint)">${esc(labAt(mid))}</span><span class="mono" style="font-size:9.5px;color:var(--faint)">${esc(labAt(last))}</span></div>` : "";
+        return `<div><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px"><span style="font-size:11px;color:var(--muted)">max${bucket > 1 ? ` · 每柱 ${bucket} 天合計` : ""}</span><span class="num" style="font-size:12px">${fmt(m)}</span></div><div style="display:flex;align-items:stretch;gap:${bucket > 1 ? 1 : 3}px;height:80px;border-bottom:1px solid var(--border-soft);padding-bottom:6px">${bars}</div>${foot}</div>`;
       };
       const sub = (name, body) => `<div><div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">${name}</div>${body}</div>`;
       return `<div style="padding:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px">`
@@ -1199,6 +1216,11 @@ th.sorted{color:var(--text)}
 
   // boot: hash > sessionStorage > mining
   const HASH = { "#mining": "mining", "#trading": "trading", "#oc": "oc" };
+  // ?days=all|1|7|30|90 可直接指定 OC 統計週期（深連結／截圖驗證用）
+  try {
+    const dv = new URLSearchParams(location.search).get("days");
+    if (dv !== null) state.ocDays = dv === "all" ? -1 : (parseInt(dv, 10) || 7);
+  } catch (_) {}
   const bootTab = HASH[location.hash] || sessionStorage.getItem("minmon.tab");
   if (bootTab && META[bootTab]) state.tab = bootTab;
   render();
