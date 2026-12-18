@@ -692,7 +692,7 @@ th.sorted{color:var(--text)}
         const showVal = vals.length <= 14;
         // 單日（1d）時只有一根柱子：不能 flex:1 撐滿整個面板，否則會變成一大塊色塊
         const single = vals.length === 1;
-        const bars = vals.map((v, i) => `<div style="flex:${single ? "0 0 48px" : "1"};display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;min-width:0" title="${esc(labAt(i))}${bucket > 1 ? `（${bucket} 天合計）` : ""}">
+        const bars = vals.map((v, i) => `<div style="flex:${single ? "0 0 48px" : "1"};display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;min-width:0" title="${esc(`${labAt(i)}${bucket > 1 ? `（${bucket} 天合計）` : ""} · ${fmt(v)}`)}">
           <div class="mono" style="font-size:9px;color:var(--dim)">${showVal && v ? fmt(v) : ""}</div>
           <div style="width:100%;height:${m > 0 ? Math.max(2, Math.round((v / m) * 64)) : 2}px;background:${bg};border-radius:2px 2px 0 0"></div>
         </div>`).join("");
