@@ -89,6 +89,35 @@ const FREE_MODEL_MAPPING = {
   'opencode/nemotron-3.5-super-vl-free': 'openrouter/nvidia/nemotron-3.5-super-vl',
 };
 
+// 同步的免費模型價格對照（tools/pricing/sync-free-model-prices.mjs 產生）：
+// 每日任務以「名稱最吻合＋清單價供應商可信度」選定對價，寫入覆蓋層；
+// 這裡在通用 proxy 猜測之前優先採用，避免「同 base 名取最便宜」的系統性低估。
+const SYNCED_OVERLAY = path.join(process.env.USERPROFILE || process.env.HOME || process.cwd(), '.thumb-monitor', 'free-model-pricing.json');
+let syncedCache = { mtimeMs: 0, mapping: {} };
+
+function syncedMapping() {
+  try {
+    const st = fs.statSync(SYNCED_OVERLAY);
+    if (st.mtimeMs !== syncedCache.mtimeMs) {
+      const o = JSON.parse(fs.readFileSync(SYNCED_OVERLAY, 'utf8'));
+      const map = {};
+      for (const [k, v] of Object.entries((o && o.entries) || {})) if (v && v.paid) map[k] = v.paid;
+      syncedCache = { mtimeMs: st.mtimeMs, mapping: map };
+    }
+  } catch (_) {
+    syncedCache = { mtimeMs: 0, mapping: {} };
+  }
+  return syncedCache.mapping;
+}
+
+function getSyncedMapping(provider, model) {
+  const m = syncedMapping();
+  const mapped = m[`${provider}/${model}`] || m[model];
+  if (!mapped) return null;
+  const [mp, ...mm] = mapped.split('/');
+  return { provider: mp, model: mm.join('/') };
+}
+
 function getFreeModelMapping(provider, model) {
   const key = `${provider}/${model}`;
   const mapped = FREE_MODEL_MAPPING[key] || FREE_MODEL_MAPPING[model];
@@ -235,6 +264,13 @@ function priceFor(provider, model) {
   }
   for (const b of bases) {
     r = mk('opencode', b, 'proxy');
+    if (r) return r;
+  }
+
+  // 同步的對價（名稱最吻合的清單價）優先於下方通用猜測
+  const synced = getSyncedMapping(provider, model);
+  if (synced) {
+    r = mk(synced.provider, synced.model, 'synced');
     if (r) return r;
   }
 
