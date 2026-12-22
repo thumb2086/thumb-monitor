@@ -7,6 +7,7 @@
  *   minmon            三合一分頁 TUI（Mining / Trading / OC Stats）
  *   minmon --demo     TUI 用示範資料（不需 GPU / 錢包 / DB）
  *   minmon --web      三合一 Web 面板（預設 http://127.0.0.1:24868）
+ *   minmon mcp        MCP 伺服器（stdio）：把 Mining/Trading/ML/OC 資料暴露給 agent
  *   minmon init       設定 unMineable API 憑證
  *   minmon check-pool 測試各地區 stratum 端點、挑最快的
  *
@@ -67,6 +68,7 @@ function parseArgs(argv) {
     const x = argv[i];
     if (x === "init") a.command = "init";
     else if (x === "check-pool") a.command = "check-pool";
+    else if (x === "mcp") a.command = "mcp";
     else if (x === "--web") a.web = true;
     else if (x === "--no-web") a.noWeb = true;
     else if (x === "--web-port") a.webPort = parseInt(argv[++i], 10) || a.webPort;
@@ -89,6 +91,7 @@ Usage:
   minmon                 三合一分頁 TUI（需 Bun，未安裝會自動以 bun 重啟）
   minmon --demo          TUI 示範模式（不需 GPU / 錢包 / DB）
   minmon --web           三合一 Web 面板（純 Node）
+  minmon mcp             MCP 伺服器（stdio）：Mining/Trading/ML 排行榜/OC Stats 直接給 agent 取用
   minmon init           設定 unMineable API 憑證
   minmon check-pool     測試各地區 stratum 端點、挑最快的
 
@@ -118,6 +121,10 @@ async function main() {
   if (a.help) return help();
 
   // --- 純 Node 子指令（不需 Bun）---
+  if (a.command === "mcp") {
+    require("../src/mcp/server.cjs").run();
+    return;
+  }
   if (a.command === "init") {
     const { runInit } = require("../src/mining/setup.cjs");
     return runInit();

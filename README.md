@@ -29,6 +29,7 @@ npm install -g thumb-monitor
 minmon                  # 三合一分頁 TUI（Mining / Trading / OC Stats），同時自動起 Web
 minmon --demo           # 示範模式（不需 GPU / 錢包 / DB）
 minmon --web            # 只開三合一 Web 面板（http://127.0.0.1:24868）
+minmon mcp              # MCP 伺服器（stdio），讓 agent 直接取得 Mining/Trading/ML/OC 資料
 minmon --no-web         # TUI 但不自動起 Web
 minmon init             # 設定 unMineable API 憑證（存到 ~/.mining-monitor.json 並驗證）
 minmon check-pool       # 測試各地區 stratum 端點、推薦最快的
@@ -54,6 +55,7 @@ minmon check-pool       # 測試各地區 stratum 端點、推薦最快的
 
 - `minmon init`：unMineable 憑證設定精靈。輸入 upk_/usk_ 後存到 `~/.mining-monitor.json`（0600）並立即驗證 DOGE 餘額。
 - `minmon check-pool [--pool-port 3333]`：TCP 測試 unMineable 各地區 PearlPow 端點（default/eu/us/asia），印出最快可達者與對應 `--pool` 引數。
+- `minmon mcp`：MCP 伺服器（stdio，JSON-RPC 2.0 逐行）。工具：`mining_snapshot`、`trading_snapshot`、`mllab_leaderboard`、`oc_stats`、`oc_report`、`oc_quota`、`web_status`。在 OpenCode 的 `opencode.json` 以 local MCP 註冊（`command: ["node", "<repo>/bin/thumb-monitor.js", "mcp"]`），agent 即可直接取得與 TUI/Web 相同的資料，不需透過 shell。
 
 ### TUI 鍵盤
 
