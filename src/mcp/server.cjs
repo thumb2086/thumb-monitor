@@ -69,6 +69,24 @@ function daysOf(args) {
   return Number.isFinite(d) ? d : 7;
 }
 
+/** Web 面板在跑時直接複用它的 OC 端點（資料層已在 Web 行程掃過），
+ *  避免在 MCP 行程內另起 loopback OC 入口、再對同一顆 DB 重掃一次。
+ *  探測不到 Web 才回 null，讓呼叫方退回 client.mjs 的 loopback 走法。 */
+async function ocViaWeb(path) {
+  const port = parseInt(process.env.THUMB_MONITOR_WEB_PORT || "24868", 10) || 24868;
+  let probe;
+  try {
+    probe = await fetch(`http://127.0.0.1:${port}/api/db-info`, { signal: AbortSignal.timeout(2000) });
+  } catch (_) {
+    return null;
+  }
+  if (!probe.ok) return null;
+  // Web 在跑：直接用它的端點；失敗就把錯誤丟出去，不退回（退回會另掃一次 DB）
+  const r = await fetch(`http://127.0.0.1:${port}${path}`, { signal: AbortSignal.timeout(60000) });
+  if (!r.ok) throw new Error(`oc web HTTP ${r.status}`);
+  return await r.json();
+}
+
 async function callTool(name, args) {
   args = args || {};
   switch (name) {
@@ -85,14 +103,20 @@ async function callTool(name, args) {
       return mod.fetchMllab();
     }
     case "oc_stats": {
+      const viaWeb = await ocViaWeb(`/api/stats?days=${daysOf(args)}`);
+      if (viaWeb) return viaWeb;
       const { fetchStats } = await import("../ocstats/client.mjs");
       return fetchStats(daysOf(args));
     }
     case "oc_report": {
+      const viaWeb = await ocViaWeb(`/api/report?days=${daysOf(args)}`);
+      if (viaWeb) return viaWeb;
       const { fetchReport } = await import("../ocstats/client.mjs");
       return fetchReport(daysOf(args));
     }
     case "oc_quota": {
+      const viaWeb = await ocViaWeb("/api/openrouter-quota");
+      if (viaWeb) return viaWeb;
       const { fetchQuota } = await import("../ocstats/client.mjs");
       return fetchQuota();
     }
