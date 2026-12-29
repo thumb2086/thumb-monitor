@@ -206,15 +206,9 @@ function orEntry(provider, model) {
   return null;
 }
 
-// Map a usage model (provider/model as recorded in the DB) to paid rates.
-function priceFor(provider, model) {
-  const cat = loadCatalog();
-  if (!cat.data) return null;
-  const data = cat.data;
-  provider = provider || 'unknown';
-  model = model || 'unknown';
-  if (model === 'unknown') return null;
-
+// 本機目錄（models.json）的層級比對：exact → sibling → proxy → synced 覆蓋層 →
+// 最便宜同名 → 手動免費模型映射。得標回傳費率，全數未中回 null。
+function priceFromCatalog(data, provider, model) {
   const mk = (p, m, kind) => {
     const r = entry(data, p, m);
     return r ? { ...r, source: `${p}/${m}`, kind } : null;
@@ -285,6 +279,22 @@ function priceFor(provider, model) {
     const r2 = mk(freeMapping.provider, freeMapping.model, 'proxy');
     if (r2) return r2;
   }
+
+  return null;
+}
+
+// Map a usage model (provider/model as recorded in the DB) to paid rates.
+// 目錄缺席時不得整體棄標：本機比對全部跳過，但 OpenRouter 即時報價（paid twin）
+// 不依賴目錄，仍要走到——2026-12-29 實測：目錄被新版 opencode 清掉後，
+// 舊的 early return 讓報表 85 個模型全部變未計價。
+function priceFor(provider, model) {
+  provider = provider || 'unknown';
+  model = model || 'unknown';
+  if (model === 'unknown') return null;
+
+  const cat = loadCatalog();
+  const r = cat.data ? priceFromCatalog(cat.data, provider, model) : null;
+  if (r) return r;
 
   // Live OpenRouter list price (paid twin of a free/unknown model).
   const or = orEntry(provider, model);
