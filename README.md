@@ -1,12 +1,13 @@
 # thumb-monitor (minmon)
 
-三合一終端機 / Web 監控面板，單一指令 `minmon`：
+四合一終端機 / Web 監控面板，單一指令 `minmon`：
 
 | 分頁 | 資料源 | 內容 |
 |---|---|---|
 | **Mining** | 本機 GPU（nvidia-smi）、SRBMiner/XMRig 本地 API、unMineable、Pearl 網路 | 算力、GPU 溫度/功耗/時脈、接受/拒絕 shares、池餘額與出金門檻、各幣出金預估時間、資產 |
 | **Trading** | Vest Markets API（本機 `vest_api.py info --json` 唯讀查詢）、Hyperliquid 公開 API、Solana RPC + Jupiter 價格、本機 `ml_lab`/`ml_live` 檔案 | Vest Funded 權益估約/累計盈虧/剩餘回撤額度/持倉（含 TP/SL 在簿狀態）、Hyperliquid 帳戶淨值、持倉與未實現損益、歷史勝率/已實現/手續/爆倉、Solana 現貨、ML 排行榜（變體設定×紙上帳戶，按權益排序，<30 筆平倉標「樣本不足」不排名，CHAMPION 列讀正式帳戶）。Web Trading 另有：5 秒即時報價層（價格/浮動損益/權益，JSON 結構與即時值分層不互相覆蓋）、15 秒更新 15m K 線（畫進場/TP/SL 水平線、關注清單可鎖定）、市場/績效兩頁自動輪播（預設 30 秒，`?rotate=N` 調整、`?rotate=0` 關閉並回到一般版面） |
 | **OC Stats** | opencode.db（monitor 原生資料層） | sessions/messages、Token 用量、花費、省下估算、各模型成本排行 |
+| **Social** | `.work/social/*.db`（tools/social 的 Python 同步器每 10 分鐘寫入） | Threads 追蹤者/最新一日瀏覽/貼文互動數、跨平台觀看紀錄（近 14 天趨勢、平台統計、最近看過） |
 
 唯讀監控：**不持私鑰、不下單、不轉帳**。所有資料都是抓來看，沒有任何寫入交易或鏈上動作的程式碼。
 
@@ -26,9 +27,9 @@ npm install -g thumb-monitor
 ## 使用
 
 ```bash
-minmon                  # 三合一分頁 TUI（Mining / Trading / OC Stats），同時自動起 Web
+minmon                  # 四合一分頁 TUI（Mining / Trading / OC Stats / Social），同時自動起 Web
 minmon --demo           # 示範模式（不需 GPU / 錢包 / DB）
-minmon --web            # 只開三合一 Web 面板（http://127.0.0.1:24868）
+minmon --web            # 只開四合一 Web 面板（http://127.0.0.1:24868）
 minmon mcp              # MCP 伺服器（stdio），讓 agent 直接取得 Mining/Trading/ML/OC 資料
 minmon --no-web         # TUI 但不自動起 Web
 minmon init             # 設定 unMineable API 憑證（存到 ~/.mining-monitor.json 並驗證）
@@ -59,14 +60,14 @@ minmon check-pool       # 測試各地區 stratum 端點、推薦最快的
 
 ### TUI 鍵盤
 
-- `←` / `→`、`Tab`：切換分頁（Mining → Trading → OC Stats）
-- `1` / `2` / `3`：直接跳分頁
+- `←` / `→`、`Tab`：切換分頁（Mining → Trading → OC Stats → Social）
+- `1` / `2` / `3` / `4`：直接跳分頁
 - `r`：立即重抓
 - `q` 或 `Ctrl+C`：離開
 
 每個分頁的資料各自快取：切換時先顯示舊資料再背景更新，不會卡在「載入中」。面板會撐滿整個終端機高度（不再只佔上半螢幕）。
 
-Web 面板頂部分頁可切 Mining / Trading / OC Stats，點擊或 `←`/`→` 都行，每 10 秒自動更新；OC 頁含每日 Sessions 趨勢圖、Cache 命中率；Mining 的 GPU 表含使用率欄。
+Web 面板頂部分頁可切 Mining / Trading / OC Stats / Social，點擊或 `←`/`→` 都行，每 10 秒自動更新；OC 頁含每日 Sessions 趨勢圖、Cache 命中率；Mining 的 GPU 表含使用率欄。
 
 埠說明：Web 預設連線埠 24868（舊預設 4868 位於 Windows/Hyper-V 常保留的 4847–4946 範圍內、會回 EACCES 而非「已被占用」，故改用 24868），只綁 `127.0.0.1`。若偏好埠被占用或落在系統保留範圍，啟動時會自動往後找可用埠，並在啟動訊息印出實際網址以該網址為準。
 

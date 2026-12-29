@@ -49,7 +49,7 @@
     "start": "node bin/thumb-monitor.js",
     "web": "node bin/thumb-monitor.js --web",
     "demo": "node bin/thumb-monitor.js --demo",
-    "check": "node --check bin/thumb-monitor.js && node --check src/web/server.js && node --check src/portutil.cjs && node --check src/mining/data.cjs && node --check src/trading/api.mjs && node --check src/trading/app.cjs && node --check src/tui/ocstats-app.cjs && node --check src/ocstats/server.js && node --check src/ocstats/client.mjs && node --check src/mcp/server.cjs"
+    "check": "node --check bin/thumb-monitor.js && node --check src/web/server.js && node --check src/web/social-data.cjs && node --check src/portutil.cjs && node --check src/mining/data.cjs && node --check src/trading/api.mjs && node --check src/trading/app.cjs && node --check src/tui/ocstats-app.cjs && node --check src/tui/social-app.cjs && node --check src/ocstats/server.js && node --check src/ocstats/client.mjs && node --check src/mcp/server.cjs"
   },
   "dependencies": {
     "@opentui/core": "^0.9.15",

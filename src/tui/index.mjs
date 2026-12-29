@@ -3,9 +3,10 @@
 /**
  * thumb-monitor 統一 TUI 入口（ESM，因 @opentui/* 是 ESM-only）。
  *
- * 單一 minmon 指令、頂部分頁：[Mining] [Trading] [OC Stats]。
+ * 單一 minmon 指令、頂部分頁：[Mining] [Trading] [OC Stats] [Social]。
  *   - Mining / Trading：直連資料層（fetchMining / fetchAll）。
  *   - OC Stats：經 monitor 自己的 Web 埠（或 --no-web 時的 loopback）原生取 /api/stats。
+ *   - Social：同一 Web 埠的 /api/social（Threads 指標＋跨平台觀看紀錄）。
  *
  * 鍵盤：←/→ 或 Tab 切分頁、q 離開、r 立即重抓、Ctrl+C 或右鍵複製滑鼠選取（Ctrl+C 無選取時離開）。
  * 需 Bun 的 FFI（Node 24 無 --experimental-ffi）；由 src/index.js 以 bun 重啟後叫起。
@@ -22,11 +23,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { fetchAll } from "../trading/api.mjs";
-import { fetchStats, fetchQuota, fetchReport, stopServer } from "../ocstats/client.mjs";
+import { fetchStats, fetchQuota, fetchReport, fetchSocial, stopServer } from "../ocstats/client.mjs";
 import portutil from "../portutil.cjs";
 import { App as MiningApp, h } from "../mining/app.cjs";
 import { App as TradingApp } from "../trading/app.cjs";
 import { App as OcApp } from "./ocstats-app.cjs";
+import { App as SocialApp } from "./social-app.cjs";
 
 const require = createRequire(import.meta.url);
 const { findFreePort } = portutil;
@@ -139,7 +141,7 @@ function silenceConsoleToLog() {
   } catch (_) {}
 }
 
-const TABS = ["Mining", "Trading", "OC Stats"];
+const TABS = ["Mining", "Trading", "OC Stats", "Social"];
 
 function TabBar({ active, copied }) {
   return h(
@@ -170,7 +172,7 @@ function TabBar({ active, copied }) {
 }
 
 function Root({ opts, registerRefresh, tab, setTab, ocDays, ocSort, renderer, sbRefs, copied, onRightClickCopy }) {
-  const [data, setData] = useState({ mining: null, trading: null, oc: null, heat: null, quota: null, report: null });
+  const [data, setData] = useState({ mining: null, trading: null, oc: null, heat: null, quota: null, report: null, social: null });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const busy = useRef(false);
@@ -187,6 +189,9 @@ function Root({ opts, registerRefresh, tab, setTab, ocDays, ocSort, renderer, sb
       } else if (tab === 1) {
         const t = await fetchAll({ hl: opts.hl, sol: opts.sol });
         setData((d) => ({ ...d, trading: t }));
+      } else if (tab === 3) {
+        const s = await fetchSocial();
+        setData((d) => ({ ...d, social: s }));
       } else {
         const [o, heat, quota, rep] = await Promise.all([
           fetchStats(ocDays || 7),
@@ -228,6 +233,7 @@ function Root({ opts, registerRefresh, tab, setTab, ocDays, ocSort, renderer, sb
   let panel;
   if (tab === 0) panel = h(MiningApp, { data: data.mining, interval: opts.interval, loading, error, width: termW, height: termH, sbRef: sbRefs?.[0] });
   else if (tab === 1) panel = h(TradingApp, { data: data.trading, interval: opts.interval, loading, error, width: termW, height: termH, sbRef: sbRefs?.[1] });
+  else if (tab === 3) panel = h(SocialApp, { data: data.social, interval: opts.interval, loading, error, width: termW, height: termH, sbRef: sbRefs?.[3] });
   else panel = h(OcApp, { data: data.oc, days: ocDays || 7, sortKey: ocSort || "cost", interval: opts.interval, loading, error, width: termW, height: termH, heatTrend: data.heat, quota: data.quota, report: data.report, sbRef: sbRefs?.[2] });
 
   return h(
@@ -277,6 +283,7 @@ export async function runUnified(opts = {}) {
   fetchStats(90).catch(() => {});
   fetchQuota().catch(() => {});
   fetchReport(opts.ocDays || 7).catch(() => {});
+  fetchSocial().catch(() => {});
   const ctx = { refresh: null };
 
   const root = createRoot(renderer);
@@ -338,7 +345,7 @@ export function UnifiedFrame({ renderer, opts = {}, registerRefresh, getRefresh 
   const tabRef = useRef(tab);
   tabRef.current = tab;
   // 每頁一個 scrollbox ref（PgDn/j/k 捲動整頁；ref 由各 app 掛到外層 scrollbox）
-  const sbRefs = [useRef(null), useRef(null), useRef(null)];
+  const sbRefs = [useRef(null), useRef(null), useRef(null), useRef(null)];
   // 複製目前選取並顯示提示（Ctrl+C 與右鍵共用）
   const doCopy = () => {
     if (!copySelection(renderer)) return false;
@@ -368,7 +375,7 @@ export function UnifiedFrame({ renderer, opts = {}, registerRefresh, getRefresh 
       setTab((t) => (t + 1) % TABS.length);
     } else if (n === "left") {
       setTab((t) => (t + TABS.length - 1) % TABS.length);
-    } else if (n === "1" || n === "2" || n === "3") {
+    } else if (n === "1" || n === "2" || n === "3" || n === "4") {
       setTab(Number(n) - 1);
     } else if (n === "d" && tabRef.current === 2) {
       // OC 頁面內切換統計週期：1d → 7d → 30d → all(-1) 循環

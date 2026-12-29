@@ -4,9 +4,9 @@
 /**
  * thumb-monitor 統一入口（minmon）。
  *
- *   minmon            三合一分頁 TUI（Mining / Trading / OC Stats）
+ *   minmon            四合一分頁 TUI（Mining / Trading / OC Stats / Social）
  *   minmon --demo     TUI 用示範資料（不需 GPU / 錢包 / DB）
- *   minmon --web      三合一 Web 面板（預設 http://127.0.0.1:24868）
+ *   minmon --web      四合一 Web 面板（預設 http://127.0.0.1:24868）
  *   minmon mcp        MCP 伺服器（stdio）：把 Mining/Trading/ML/OC 資料暴露給 agent
  *   minmon init       設定 unMineable API 憑證
  *   minmon check-pool 測試各地區 stratum 端點、挑最快的
@@ -85,12 +85,12 @@ function parseArgs(argv) {
 }
 
 function help() {
-  console.log(`thumb-monitor (minmon) — 三合一監控：Mining · Trading · OC Stats
+  console.log(`thumb-monitor (minmon) — 四合一監控：Mining · Trading · OC Stats · Social
 
 Usage:
-  minmon                 三合一分頁 TUI（需 Bun，未安裝會自動以 bun 重啟）
+  minmon                 四合一分頁 TUI（需 Bun，未安裝會自動以 bun 重啟）
   minmon --demo          TUI 示範模式（不需 GPU / 錢包 / DB）
-  minmon --web           三合一 Web 面板（純 Node）
+  minmon --web           四合一 Web 面板（純 Node）
   minmon mcp             MCP 伺服器（stdio）：Mining/Trading/ML 排行榜/OC Stats 直接給 agent 取用
   minmon init           設定 unMineable API 憑證
   minmon check-pool     測試各地區 stratum 端點、挑最快的
@@ -108,8 +108,8 @@ Options:
   --pool-port <n>        check-pool 測試的 TCP 埠，預設 3333
   -h, --help             本說明
 
-TUI 鍵盤：←/→ 或 Tab 切分頁 · r 立即重抓 · q 離開
-Web：三區塊 Mining / Trading / OC Stats，定時自動更新
+TUI 鍵盤：←/→ 或 Tab 切分頁 · 1-4 直跳分頁 · r 立即重抓 · q 離開
+Web：四區塊 Mining / Trading / OC Stats / Social，定時自動更新
 
 資料源：GPU/miner 本機 API · unMineable · Hyperliquid 公開 API · Solana RPC · opencode.db
 唯讀監控，不持私鑰、不下單。

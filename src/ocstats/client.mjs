@@ -49,7 +49,24 @@ export async function ensureServer() {
   loopbackPromise = (async () => {
     const ocService = require("./server.js");
     const port = await findFreePort(4900);
-    const srv = createServer((req, res) => ocService.handleHttpRequest(req, res));
+    const srv = createServer((req, res) => {
+      // --no-web 時 Social 端點由 loopback 原生供應（與 Web 行程同一份 readSocial，
+      // 抽在 src/web/social-data.cjs），其餘 /api/* 照舊交給 OC 資料層。
+      const u = new URL(req.url || "/", "http://127.0.0.1").pathname;
+      if (u === "/api/social") {
+        try {
+          const snap = require("../web/social-data.cjs").readSocial();
+          const body = JSON.stringify({ ok: true, data: snap });
+          res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+          res.end(body);
+        } catch (e) {
+          res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ ok: false, error: (e && e.message) || String(e) }));
+        }
+        return;
+      }
+      ocService.handleHttpRequest(req, res);
+    });
     await new Promise((resolve, reject) => {
       srv.once("error", reject);
       srv.listen(port, "127.0.0.1", resolve);
@@ -97,6 +114,14 @@ export async function fetchReport(days = 7) {
   const p = await ensureServer();
   const r = await fetch(`http://127.0.0.1:${p}/api/report?days=${days}`);
   if (!r.ok) throw new Error(`oc report HTTP ${r.status}`);
+  return r.json();
+}
+
+/** 取 Social（Threads 指標＋跨平台觀看紀錄；Web 行程的 /api/social，--no-web 時走 loopback）。 */
+export async function fetchSocial() {
+  const p = await ensureServer();
+  const r = await fetch(`http://127.0.0.1:${p}/api/social`);
+  if (!r.ok) throw new Error(`social HTTP ${r.status}`);
   return r.json();
 }
 
