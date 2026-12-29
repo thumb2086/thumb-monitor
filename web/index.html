@@ -13,6 +13,7 @@
     --mine:#f5a524; --mine-soft:rgba(245,165,36,.12);
     --trade:#34d399; --neg:#f87171; --neg-soft:rgba(248,113,113,.1);
     --oc:#38bdf8; --oc-soft:rgba(56,189,248,.1);
+    --social:#f472b6; --social-soft:rgba(244,114,182,.1);
     --pos-soft:rgba(52,211,153,.12);
     --radius:7px; --radius-sm:5px;
     --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
@@ -66,6 +67,7 @@
   .tab[data-tab="mining"][aria-selected="true"] .dot{background:var(--mine); box-shadow:0 0 10px var(--mine)}
   .tab[data-tab="trading"][aria-selected="true"] .dot{background:var(--trade); box-shadow:0 0 10px var(--trade)}
   .tab[data-tab="oc"][aria-selected="true"] .dot{background:var(--oc); box-shadow:0 0 10px var(--oc)}
+  .tab[data-tab="social"][aria-selected="true"] .dot{background:var(--social); box-shadow:0 0 10px var(--social)}
 
   .status{margin-left:auto; display:flex; align-items:center; gap:14px; color:var(--dim); font-size:12px}
   .live{display:inline-flex; align-items:center; gap:7px}
@@ -237,6 +239,7 @@ th.sorted{color:var(--text)}
     <button class="tab" role="tab" data-tab="mining" aria-selected="false"><span class="dot"></span>Mining</button>
     <button class="tab" role="tab" data-tab="trading" aria-selected="false"><span class="dot"></span>Trading</button>
     <button class="tab" role="tab" data-tab="oc" aria-selected="false"><span class="dot"></span>OC Stats</button>
+    <button class="tab" role="tab" data-tab="social" aria-selected="false"><span class="dot"></span>Social</button>
   </div>
   <div class="status">
     <span class="live"><span class="pulse" id="pulse"></span><span id="liveText">live</span></span>
@@ -280,6 +283,7 @@ th.sorted{color:var(--text)}
     mining: { title: "Mining", sub: "GPU 算力與 Pearl 網路", accent: "#f5a524" },
     trading: { title: "Trading", sub: "Vest Funded · Hyperliquid · Solana", accent: "#34d399" },
     oc: { title: "OC Stats", sub: "opencode 用量、花費與模型排行", accent: "#38bdf8" },
+    social: { title: "Social", sub: "Threads 指標 · YT/FB/IG/Threads/X 觀看紀錄", accent: "#f472b6" },
   };
 
   // ---------- formatters ----------
@@ -878,7 +882,45 @@ th.sorted{color:var(--text)}
       <div class="grid">${panel("模型排行", `${models.length} 個 · 顯示前 ${Math.min(25, models.length)}`, modelTable)}</div>`;
   }
 
-  const VIEWS = { mining: viewMining, trading: viewTrading, oc: viewOC };
+  // ---------- social ----------
+  function viewSocial(d) {
+    const s = (d && d.data) || d || {};
+    const t = s.threads || {};
+    const w = s.watched || {};
+    const daily = t.daily || [];
+    const latest = daily.length ? daily[daily.length - 1] : [];
+    const platforms = w.platforms || [];
+
+    const kpis = [
+      kpi("Threads 追蹤者", nf(t.totals && t.totals.followers_count), t.account && t.account.username ? "@" + esc(t.account.username) : ""),
+      kpi("Threads 最新一日瀏覽", nf(latest[1]), latest[0] ? esc(latest[0]) : ""),
+      kpi("觀看紀錄總數", big(w.total), `${platforms.length} 個平台`),
+      ...platforms.slice(0, 3).map((p) => kpi(p.platform + " 今日", nf(p.today), `7 日 ${nf(p.d7)} · 總 ${big(p.total)}`)),
+    ].join("");
+
+    const days = w.daily14 || [];
+    const maxD = Math.max(1, ...days.map((x) => x[1]));
+    const bars = days.map(([day, n]) => `<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;min-width:0" title="${esc(day + " · " + n)}">
+      <div class="mono" style="font-size:9px;color:var(--dim)">${n ? nf(n) : ""}</div>
+      <div style="width:100%;height:${Math.max(2, Math.round((n / maxD) * 70))}px;background:linear-gradient(180deg,var(--social),rgba(244,114,182,.2));border-radius:2px 2px 0 0"></div>
+      <div class="mono" style="font-size:9px;color:var(--faint)">${esc(day.slice(5))}</div>
+    </div>`).join("");
+
+    const prow = platforms.map((p) => `<tr><td>${esc(p.platform)}</td><td class="r">${nf(p.today)}</td><td class="r">${nf(p.d7)}</td><td class="r">${nf(p.d30)}</td><td class="r">${nf(p.total)}</td></tr>`).join("");
+    const recentRows = (w.recent || []).slice(0, 25).map((r) => `<tr><td class="mono">${esc((r.visited_at || "").slice(5, 16))}</td><td>${esc(r.platform)}</td><td>${esc(r.kind)}</td><td style="max-width:520px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><a href="${esc(r.url)}" target="_blank" rel="noopener" style="color:inherit">${esc(r.title || "(無標題)")}</a></td></tr>`).join("");
+    const postRows = (t.posts || []).slice(0, 12).map((p) => {
+      const m = p.metrics || {};
+      return `<tr><td class="mono">${esc((p.timestamp || "").slice(0, 10))}</td><td style="max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc((p.text || "(無文字)").slice(0, 60))}</td><td class="r">${nf(m.views)}</td><td class="r">${nf(m.likes)}</td><td class="r">${nf(m.replies)}</td><td class="r">${nf(m.reposts)}</td><td class="r">${nf(m.shares)}</td></tr>`;
+    }).join("");
+
+    return `<div class="kpis">${kpis}</div>
+      ${panel("近 14 天觀看", "Chrome 歷史紀錄（每 10 分鐘同步）", `<div style="display:flex;align-items:stretch;gap:3px;height:110px;border-bottom:1px solid var(--border-soft);padding-bottom:6px">${bars}</div>`)}
+      ${panel("平台統計", `${platforms.length} 個平台 · 累計 ${nf(w.total)}`, platforms.length ? `<table><thead><tr><th>平台</th><th class="r">今日</th><th class="r">7 日</th><th class="r">30 日</th><th class="r">總計</th></tr></thead><tbody>${prow}</tbody></table>` : empty("尚無觀看紀錄"))}
+      ${panel("最近看過", `${(w.recent || []).length} 筆`, recentRows ? `<table><thead><tr><th>時間</th><th>平台</th><th>類型</th><th>標題</th></tr></thead><tbody>${recentRows}</tbody></table>` : empty("尚無資料"))}
+      ${panel("Threads 貼文", t.account ? "@" + esc(t.account.username) : "", postRows ? `<table><thead><tr><th>日期</th><th>內容</th><th class="r">瀏覽</th><th class="r">讚</th><th class="r">回覆</th><th class="r">轉發</th><th class="r">分享</th></tr></thead><tbody>${postRows}</tbody></table>` : empty("尚無貼文資料"))}`;
+  }
+
+  const VIEWS = { mining: viewMining, trading: viewTrading, oc: viewOC, social: viewSocial };
 
   // ---------- data ----------
   // fetch 加逾時：伺服器或子服務卡住時，逾時中止並走錯誤處理，
@@ -926,6 +968,10 @@ th.sorted{color:var(--text)}
     if (tab === "trading") {
       const j = await fetchJson("/api/trading");
       if (!j.ok) throw new Error(j.error || "trading 失敗"); return j;
+    }
+    if (tab === "social") {
+      const j = await fetchJson("/api/social");
+      if (!j.ok) throw new Error(j.error || "social 失敗"); return j;
     }
     const wantDays = ocDaysSnap ?? state.ocDays;
     const j = await fetchJson("/api/ocstats?days=" + wantDays);

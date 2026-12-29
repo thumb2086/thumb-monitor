@@ -65,6 +65,12 @@ function serveStatic(res, file, isIndex = false) {
   });
 }
 
+// ── Social：Threads 指標 + 跨平台觀看紀錄 ──────────────────────────────
+// 資料由 tools/social 的 Python 同步器寫入 .work/social/*.db（每 10 分鐘），
+// 這裡只做唯讀查詢；DB 不存在時回傳空結構讓前端顯示空狀態，不報錯。
+// 查詢邏輯抽在 src/web/social-data.cjs：Web 行程與 TUI --no-web 的 loopback 共用同一份。
+const { readSocial } = require("./social-data.cjs");
+
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url || "/", `http://127.0.0.1:${actualPort}`).pathname;
 
@@ -171,6 +177,15 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, rows);
     } catch (e) {
       return sendJson(res, [], 200);
+    }
+  }
+
+  if (u === "/api/social") {
+    try {
+      const snap = await cachedApi("social", 5000, () => readSocial());
+      return sendJson(res, { ok: true, data: snap });
+    } catch (e) {
+      return sendJson(res, { ok: false, error: e.message }, 500);
     }
   }
 

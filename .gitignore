@@ -4,3 +4,9 @@ node_modules/
 *.log
 backups/
 config.json
+# 執行期資料與本機工作檔（.work/social 的 DB 由排程同步器寫入，不入版控）
+.work/
+# opencode 本機狀態（如 /goal 的 GOAL.md），屬 session 工具不屬專案
+.opencode/
+# Python 快取
+__pycache__/
