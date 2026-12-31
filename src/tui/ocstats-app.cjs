@@ -16,16 +16,16 @@ const { createElement: h } = React;
 const C = {
   bg: "#0b0e14",
   panel: "#11151f",
-  border: "#1f2633",
+  border: "#324355",
   text: "#cdd6e0",
-  dim: "#6b7686",
+  dim: "#99adbe",
   green: "#4ade80",
   red: "#f87171",
   yellow: "#fbbf24",
   cyan: "#38bdf8",
   magenta: "#c084fc",
-  accent: "#38bdf8",
-  faint: "#5f6f88",
+  accent: "#5edcca",
+  faint: "#91a5ba",
   strong: "#e8eef7",
   panelAlt: "#17202f",
 };
@@ -44,7 +44,12 @@ function big(n) {
   if (a >= 1e9) return (n / 1e9).toFixed(2) + "B";
   if (a >= 1e6) return (n / 1e6).toFixed(2) + "M";
   if (a >= 1e3) return (n / 1e3).toFixed(1) + "K";
-  return String(n);
+  return String(Math.round(n));
+}
+const peakSize = (n) => n >= 1e9 ? (n / 1e9).toFixed(3) + "B" : big(n);
+function dailyTokens(tr, i, includeCache = true) {
+  const base = (tr.input?.[i] || 0) + (tr.output?.[i] || 0) + (tr.reasoning?.[i] || 0);
+  return includeCache ? base + (tr.cacheRead?.[i] || 0) + (tr.cacheWrite?.[i] || 0) : base;
 }
 // 顯示寬度工具：CJK 全形字算 2 格，避免多欄版面在終端上對不齊。
 function vw(s) {
@@ -120,7 +125,7 @@ function Row({ label, value, valueFg, labelFg = C.dim }) {
 function KpiCard({ label, value, sub, fg = C.strong }) {
   return h(
     "box",
-    { style: { flexGrow: 1, flexShrink: 0, backgroundColor: C.panelAlt, paddingLeft: 1, paddingRight: 1, marginRight: 1 } },
+    { style: { width: "25%", flexShrink: 1, backgroundColor: C.panelAlt, paddingLeft: 1 } },
     h("text", { fg: C.faint, wrapMode: "none", truncate: true }, label),
     h("text", { fg, wrapMode: "none", truncate: true }, value),
     h("text", { fg: C.dim, wrapMode: "none", truncate: true }, sub || " ")
@@ -172,10 +177,63 @@ function hbar(v, mx, w) {
   return "█".repeat(full) + (rem ? PART[rem] : "") + " ".repeat(Math.max(0, w - full - (rem ? 1 : 0)));
 }
 
+function KeyRuoPanel({ usage, width }) {
+  if (!usage) return null;
+  const { today, total, rows = [], balance, partial, stale, fetchedAt, averageMs } = usage;
+  const line = (text, fg = C.text) => h('text', { fg, wrapMode: 'none', truncate: true }, ' ' + text);
+  const title = 'KeyRuo' + (fetchedAt ? ` · ${clock(fetchedAt)}` : '') + (usage.pending ? ' · 更新中' : '');
+  const notice = stale ? '更新失敗，顯示上次資料' : partial ? '只合計成功取得的金鑰' : usage.error;
+  const period = (label, p) => width >= 64
+    ? line(`${label}  ${big(p.tokens).padStart(8)} Token   ${comma(p.requests).padStart(6)} 次   實付 ${usd(p.actual,4)}   標準 ${usd(p.standard,4)}`)
+    : h(React.Fragment, null, line(`${label}  ${big(p.tokens)} Token · ${comma(p.requests)} 次`),
+        line(`實付 ${usd(p.actual,4)} · 標準 ${usd(p.standard,4)}`, C.dim));
+  return h(Panel, { title },
+    notice && line(notice, C.yellow),
+    ...rows.filter(r => r.error).map(r => h('text', { key:r.label, fg:C.red, wrapMode:'none', truncate:true }, ` ${r.label} · ${r.error}`)),
+    usage.ok && h(React.Fragment, null,
+      line(`餘額 ${usd(balance)} · ${rows.length} 把金鑰${width >= 70 ? `   ${comma(usage.rpm)} RPM · API ${big(usage.tpm)} TPM · ${averageMs == null ? '—' : (averageMs / 1000).toFixed(2) + ' 秒'}` : ''}`, C.accent),
+      period('今日', today), period('累計', total),
+      ...rows.filter(r => r.today).map(r => h('text', { key:r.label, fg:C.dim, wrapMode:'none', truncate:true },
+        ` ${padEndDisp(r.label, 14)} ${big(r.today.tokens).padStart(8)} ${usd(r.today.actual,4)}${width >= 64 ? `  今日 ${comma(r.today.requests)} 次 · 累計 ${usd(r.total.actual,4)}` : ''}`))));
+}
+
+function PeakRows({ trend, width }) {
+  if (!trend?.labels?.length) return h("text", { fg: C.dim }, " 等待每日統計…");
+  return ["total", "uncached"].map((key) => {
+    const cached = key === "total";
+    const fg = cached ? C.accent : C.cyan;
+    const values = trend.labels.map((_, i) => dailyTokens(trend, i, cached));
+    const peak = trend.peaks?.[key];
+    const max = Math.max(...values);
+    const index = peak?.index ?? values.indexOf(max);
+    const label = cached ? "含快取  " : "不含快取";
+    const size = peakSize(peak?.tokens ?? max);
+    const date = peak?.date || trend.labels[index];
+    const share = peak?.cacheShare ?? (1 - dailyTokens(trend, index, false) / (max || 1));
+    const tail = cached && width >= 51 ? `  快取 ${(share * 100).toFixed(2)}%` : "";
+    const cols = Math.min(values.length, Math.max(0, width - 51));
+    // 長週期保留每段最高點，以免壓縮後把尖峰漏掉。
+    const spark = cols > 3 && max > 0 ? Array.from({ length: cols }, (_, i) => {
+      const v = Math.max(...values.slice(Math.floor(i * values.length / cols), Math.floor((i + 1) * values.length / cols)));
+      return " ▁▂▃▄▅▆▇█"[Math.ceil(8 * v / max)];
+    }).reverse().join("") : "";
+    return h("text", { key, fg: C.dim, wrapMode: "none", truncate: true }, ` ${label}  `,
+      h("span", { fg }, max > 0 ? size.padStart(8) : "無用量"),
+      max > 0 ? `  ${padEndDisp(date, 10)}${padEndDisp(tail, width >= 51 ? 14 : 0)}` : "",
+      h("span", { fg }, spark));
+  });
+}
+
 function App({ data, days, sortKey = "cost", interval, loading, error, width = 100, height = 40, heatTrend, quota, report, sbRef }) {
+  if (data?.days != null && data.days !== days) data = null;
+  if ((report?.days != null && report.days !== days) ||
+      (data?.trend && report?.generatedAt !== data.trend.generatedAt)) report = null;
   const d = data?.data || {};
   const ov = d.overview || {};
-  const cost = d.cost || {};
+  const cost = { ...d.cost };
+  for (const field of ["marketTotal", "savedTotal", "unpricedTokens", "unpricedRows", "proxyShare", "priceAsOf"]) {
+    if (report?.stats?.cost?.[field] != null) cost[field] = report.stats.cost[field];
+  }
   const models = d.models || (data?.models || []);
   const SORT_LABELS = { cost: "花費", messages: "訊息", input: "Input", output: "Output", cacheRead: "Cache讀", speed: "速度" };
   const modelsSorted = [...models].sort((a, b) => (b[sortKey] ?? -1) - (a[sortKey] ?? -1) || (b.cost || 0) - (a.cost || 0));
@@ -185,7 +243,8 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
   const totalAll = totalTok + (cost.cacheWrite || 0);
   const totalCost = cost.total || 0;
   const maxModelCost = Math.max(1e-9, ...models.map((m) => m.cost || 0));
-  const cacheShare = totalTok > 0 ? (cost.cacheRead / totalTok) * 100 : null;
+  const cacheShare = totalAll > 0 ? (((cost.cacheRead || 0) + (cost.cacheWrite || 0)) / totalAll) * 100 : null;
+  if (trend && (days !== -1 || trend.dates?.length >= 90)) heatTrend = trend;
   // 面板可用寬度（扣邊框與 padding 保底）：模型列名稱欄與趨勢長條依此動態縮，整列不換行，
   // 否則單列 text 換行會讓 OpenTUI 差分渲染行號錯位，長時間運行後畫面變亂碼甚至消失。
   const innerW = Math.max(24, (Number(width) || 100) - 6);
@@ -202,12 +261,12 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
     { v: cost.cacheRead || 0, fg: C.green },
     { v: cost.cacheWrite || 0, fg: C.red },
   ].filter((s) => s.v > 0);
-  const tokBarW = Math.min(56, Math.max(8, innerW - vw(` 總 ${big(totalAll)}`) - 1));
+  const tokBarW = Math.max(8, innerW - vw(` 總 ${big(totalAll)}`) - 1);
   const tokBarSpans = (() => {
     if (!(totalAll > 0)) return [];
     let rem = tokBarW;
     return tokSegs.map((s, i) => {
-      const w = i === tokSegs.length - 1 ? rem : Math.max(0, Math.round((s.v / totalAll) * tokBarW));
+      const w = i === tokSegs.length - 1 ? rem : Math.min(rem, Math.max(0, Math.round((s.v / totalAll) * tokBarW)));
       rem -= w;
       return h("span", { key: i, fg: s.fg }, "█".repeat(Math.max(0, w)));
     });
@@ -227,15 +286,15 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
     h(
       "box",
       { style: { flexDirection: "row", justifyContent: "space-between", paddingLeft: 1, paddingRight: 1 } },
-      h("text", { fg: C.text, wrapMode: "none", truncate: true }, h("span", { fg: C.accent }, "\u258d "), `minmon · oc stats (${days === -1 ? "all" : days + "d"}) [d]換週期 [s]排序`),
+      h("text", { fg: C.text, wrapMode: "none", truncate: true }, h("span", { fg: C.accent }, "▍ "), `OC Stats · ${days === -1 ? "全部" : days + " 天"}${width >= 72 ? "  [d] 週期  [s] 排序" : ""}`),
       h(
         "text",
-        { fg: C.dim },
+        { fg: error ? C.red : C.dim, wrapMode: "none", truncate: true },
         loading
-          ? "抓取中…（首次掃描 30–60s）"
+          ? "更新中…"
           : error
           ? `部分失敗: ${error}`
-          : `更新 ${clock(data?.generatedAt)} · 每 ${interval}s`
+          : `資料 ${clock(data?.trend?.generatedAt || data?.generatedAt)}${width >= 72 ? ` · 每 ${interval} 秒更新` : ""}`
       )
     ),
 
@@ -245,7 +304,9 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
       { ref: scrRef, style: { height: sbH, flexShrink: 0 }, verticalScrollbarOptions: { showArrows: false } },
       h("box", { style: { flexDirection: "column", flexGrow: 1, flexShrink: 0 } },
 
-    // 總覽（單欄 label:值：避免多欄擠壓時 CJK 寬度誤算造成互相壓住）
+    h(KeyRuoPanel, { usage: quota?.keyruo, width: innerW }),
+    has && h(Panel, { title: "單日 Token 峰值" }, h(PeakRows, { trend, width: innerW })),
+    // 總覽
     h(
       Panel,
       { title: "總覽" },
@@ -255,13 +316,14 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
             { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
             ...(innerW >= 70 ? [
           h("box", { style: { flexDirection: "row", paddingLeft: 1, paddingRight: 1 } },
-            h(KpiCard, { label: "Sessions", value: comma(ov.sessions), sub: `${comma(ov.days)} 活躍天` }),
-            h(KpiCard, { label: "Messages", value: big(ov.messages), sub: "全部訊息" }),
+            h(KpiCard, { label: "工作階段", value: comma(ov.sessions), sub: `${comma(ov.days)} 活躍天` }),
+            h(KpiCard, { label: "訊息", value: big(ov.messages), sub: "全部訊息" }),
             h(KpiCard, { label: "總花費", value: usd(cost.total, 4), sub: `日均 ${usd(cost.avgDay, 4)}`, fg: C.yellow }),
-            h(KpiCard, { label: "總 Token", value: big(totalAll), sub: `Input ${big(cost.input)}`, fg: C.cyan })),
+            h(KpiCard, { label: "總 Token", value: big(totalAll), sub: `輸入 ${big(cost.input)}`, fg: C.accent })),
         ] : [
-            h(Row, { label: "Sessions", value: comma(ov.sessions) }),
-            h(Row, { label: "Messages", value: comma(ov.messages) }),
+            h(Row, { label: "工作階段", value: comma(ov.sessions) }),
+            h(Row, { label: "訊息", value: big(ov.messages) }),
+            h(Row, { label: "總 Token", value: big(totalAll), valueFg: C.accent }),
             h(Row, { label: "活躍天數", value: comma(ov.days) }),
             h(Row, { label: "總花費", value: usd(cost.total, 4), valueFg: C.yellow }),
             h(Row, { label: "日均花費", value: usd(cost.avgDay, 4) }),
@@ -277,13 +339,13 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
               valueFg: C.green,
             }),
             h(Row, { label: "市價總額", value: cost.marketTotal != null ? usd(cost.marketTotal, 0) : "—" }),
-            h(Row, { label: "Tokens/日（含Cache）", value: ov.days > 0 ? big(Math.round(totalAll / ov.days)) : "—" }),
+            h(Row, { label: "每活躍日 Token", value: ov.days > 0 ? big(Math.round(totalAll / ov.days)) : "—" }),
             ...(cost.priceAsOf ? [h(Row, { label: "價格日期", value: String(cost.priceAsOf).slice(0, 10) })] : [])
           )
-        : h("text", { fg: C.dim }, data?.loading ? " 首次載入，掃描資料庫中…" : " 無資料")
+        : h("text", { fg: C.dim }, loading || data?.loading ? " 載入統計中…" : " 無資料")
     ),
 
-    // 用量（單欄 label:值，Token 組成數字照舊集中在同一面板方便對照）
+    // 寬終端並排顯示，窄終端保留每個欄位。
     h(
       Panel,
       { title: "Token 用量" },
@@ -292,15 +354,15 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
             "box",
             { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
             ...(tokBarSpans.length ? [h("text", { wrapMode: "none", truncate: true }, ...tokBarSpans, ` 總 ${big(totalAll)}`)] : []),
-            h(Row, { label: "Input", value: big(cost.input), valueFg: C.cyan }),
-            h(Row, { label: "Output", value: big(cost.output), valueFg: C.magenta }),
-            h(Row, { label: "Reasoning", value: big(cost.reasoning) }),
-            h(Row, { label: "Cache 讀", value: big(cost.cacheRead), valueFg: C.green }),
-            h(Row, { label: "Cache 寫", value: big(cost.cacheWrite) }),
-            h(Row, { label: "Cache 佔比", value: cacheShare != null ? `${cacheShare.toFixed(1)}%` : "—", valueFg: C.green }),
-            h(Row, { label: "均 Token/session", value: big(cost.avgTokensSession) }),
-            h(Row, { label: "總 Token（含Cache）", value: big(totalAll), valueFg: C.cyan }),
-            h(Row, { label: "中位 Token/session", value: big(cost.medianTokensSession) }),
+            ...[
+              [["輸入", big(cost.input), C.cyan], ["輸出", big(cost.output), C.magenta], ["推理", big(cost.reasoning), C.yellow]],
+              [["快取讀取", big(cost.cacheRead), C.green], ["快取寫入", big(cost.cacheWrite), C.red], ["快取佔比", cacheShare != null ? `${cacheShare.toFixed(2)}%` : "—", C.green]],
+              [["不含快取", big(totalAll - (cost.cacheRead || 0) - (cost.cacheWrite || 0)), C.cyan], ["每次平均", big(cost.avgTokensSession)], ["中位數", big(cost.medianTokensSession)]],
+            ].flatMap((cells, i) => innerW < 64
+              ? cells.map(([label, value, valueFg]) => h(Row, { key: label, label, value, valueFg }))
+              : h("box", { key: i, style: { flexDirection: "row" } }, ...cells.map(([label, value, fg]) =>
+                  h("text", { key: label, fg: C.dim, style: { width: "33%" }, wrapMode: "none", truncate: true },
+                    padEndDisp(label, 10), h("span", { fg: fg || C.strong }, value))))),
             ...(cost.proxyShare != null ? [h(Row, { label: "代理估算佔比", value: `${Number(cost.proxyShare).toFixed(1)}%` })] : []),
             ...(cost.unpricedTokens > 0 ? [h(Row, { label: "未計價 Token", value: `${big(cost.unpricedTokens)}${cost.unpricedRows > 0 ? `（${comma(cost.unpricedRows)} 模型）` : ""}`, valueFg: C.red })] : [])
           )
@@ -310,7 +372,7 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
     // 每日趨勢
     h(
       Panel,
-      { title: "每日趨勢" },
+      { title: trend?.labels?.length > 21 ? "每日趨勢 · 最近 21 天" : "每日趨勢" },
       !trend || !(trend.sessions || []).length
         ? h("text", { fg: C.dim }, " 尚無趨勢資料")
         : h(
@@ -364,10 +426,10 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
               { style: { flexDirection: "column", paddingLeft: 1, paddingRight: 1 } },
               ...(() => {
                 const byDate = {};
-                (heatTrend.dates || []).forEach((dt, i) => { byDate[dt] = ((heatTrend.input || [])[i] || 0) + ((heatTrend.cacheRead || [])[i] || 0); });
+                heatTrend.dates.forEach((dt, i) => { byDate[dt] = dailyTokens(heatTrend, i); });
                 const heatDays = days === -1 ? 90 : Math.max(1, days || 7);
                 const dates = [...(heatTrend.dates || [])].slice(0, heatDays).reverse();
-                const max = Math.max(1, ...dates.map((dt) => byDate[dt] || 0));
+                const max = Math.max(0, ...dates.map((dt) => byDate[dt] || 0));
                 const lvl = (v) => (v <= 0 ? 0 : v / max <= 0.2 ? 1 : v / max <= 0.45 ? 2 : v / max <= 0.7 ? 3 : 4);
                 const CH = ["░", "▒", "▓", "█", "█"];
                 const FG = [C.dim, "#2563eb", "#38bdf8", "#7dd3fc", "#e0f2fe"];
@@ -533,8 +595,8 @@ function App({ data, days, sortKey = "cost", interval, loading, error, width = 1
     h(
       "box",
       { style: { flexDirection: "row", justifyContent: "space-between", paddingLeft: 1, paddingRight: 1 } },
-      h("text", { fg: C.dim }, "q 離開 · r 立即重抓 · ←/→ 或 Tab 切分頁 · [d] OC 換週期 · PgDn/jk 捲動 · Ctrl+C 複製選取"),
-      h("text", { fg: C.dim }, "唯讀 · 資料源 opencode.db")
+      h("text", { fg: C.dim, wrapMode: "none", truncate: true }, width < 94 ? "d 週期 · s 排序 · r 更新 · q 離開" : "q 離開 · r 更新 · ←/→ 切頁 · d 週期 · s 排序 · PgDn/jk 捲動 · Ctrl+C 複製選取"),
+      width >= 110 && h("text", { fg: C.dim }, "唯讀 · opencode.db")
     )
   );
 }

@@ -4,28 +4,26 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="color-scheme" content="dark" />
-<title>minmon — Mining · Trading · OC Stats</title>
+<title>minmon · 監控面板</title>
 <style>
   :root{
-    --bg:#08090c; --bg-elev:#0f1218; --panel:#11151c; --panel-2:#151a23;
-    --border:#1f2632; --border-soft:#161c25;
-    --text:#dbe3ee; --dim:#7d8798; --faint:#4a5567;
+    --bg:#0c0e11; --bg-elev:#111419; --panel:#15181d; --panel-2:#20252c;
+    --border:#2b3037; --border-soft:#242930;
+    --text:#f1f3f5; --dim:#b2bac4; --faint:#939eaa; --muted:var(--faint); --mint:#76e5c9;
     --mine:#f5a524; --mine-soft:rgba(245,165,36,.12);
     --trade:#34d399; --neg:#f87171; --neg-soft:rgba(248,113,113,.1);
     --oc:#38bdf8; --oc-soft:rgba(56,189,248,.1);
     --social:#f472b6; --social-soft:rgba(244,114,182,.1);
     --pos-soft:rgba(52,211,153,.12);
-    --radius:7px; --radius-sm:5px;
+    --radius:12px; --radius-sm:6px;
     --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-    --sans:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans TC",sans-serif;
+    --sans:"Inter","Segoe UI Variable Display","Segoe UI","Microsoft JhengHei UI",system-ui,sans-serif;
   }
   *{box-sizing:border-box}
   html,body{margin:0;height:100%}
+  html{scroll-padding-top:64px}
   body{
-    background:
-      radial-gradient(900px 500px at 85% -8%, rgba(56,189,248,.06), transparent 60%),
-      radial-gradient(700px 420px at 8% -12%, rgba(245,165,36,.05), transparent 55%),
-      var(--bg);
+    background:var(--bg);
     color:var(--text); font-family:var(--sans); font-size:14px; line-height:1.45;
     -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
     min-height:100dvh; display:flex; flex-direction:column;
@@ -37,42 +35,30 @@
   .topbar{
     position:sticky; top:0; z-index:20;
     display:flex; align-items:center; gap:18px;
-    padding:10px 20px; border-bottom:1px solid var(--border);
-    background:rgba(8,9,12,.82); backdrop-filter:blur(14px) saturate(140%);
+    padding:10px max(20px, (100% - 1400px)/2); border-bottom:1px solid var(--border);
+    background:#0d141deF; backdrop-filter:blur(14px);
   }
   .brand{display:flex; align-items:center; gap:9px; font-weight:600; letter-spacing:.2px}
-  .brand .mark{
-    width:22px; height:22px; border-radius:6px; position:relative;
-    background:linear-gradient(155deg,#1b2330,#0d1117); border:1px solid #2a3342;
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.05);
-  }
-  .brand .mark::after{
-    content:""; position:absolute; inset:5px; border-radius:2px;
-    background:conic-gradient(from 210deg,var(--oc),var(--trade),var(--mine),var(--oc));
-    filter:saturate(1.1); opacity:.9;
-  }
-  .brand b{font-weight:650}
+  .brand .mark{color:var(--mint);width:28px;height:28px}
+  .brand b{font:750 19px var(--mono);letter-spacing:-1px}
   .brand span{color:var(--faint); font-weight:500; font-size:12px; letter-spacing:.4px}
 
-  .tabs{display:flex; gap:4px; margin-left:6px; position:relative}
+  .tabs{display:flex;gap:4px;margin-left:6px}
   .tab{
     appearance:none; border:1px solid transparent; background:transparent; color:var(--dim);
     font:inherit; font-size:13px; font-weight:550; padding:7px 14px; border-radius:7px;
     cursor:pointer; display:flex; align-items:center; gap:8px; transition:color .18s, background .18s, border-color .18s;
   }
-  .tab .dot{width:7px; height:7px; border-radius:50%; background:currentColor; opacity:.5; transition:opacity .2s}
+  .tab svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
   .tab:hover{color:var(--text); background:rgba(255,255,255,.03)}
-  .tab[aria-selected="true"]{color:var(--text); background:var(--panel-2); border-color:var(--border)}
-  .tab[aria-selected="true"] .dot{opacity:1}
-  .tab[data-tab="mining"][aria-selected="true"] .dot{background:var(--mine); box-shadow:0 0 10px var(--mine)}
-  .tab[data-tab="trading"][aria-selected="true"] .dot{background:var(--trade); box-shadow:0 0 10px var(--trade)}
-  .tab[data-tab="oc"][aria-selected="true"] .dot{background:var(--oc); box-shadow:0 0 10px var(--oc)}
-  .tab[data-tab="social"][aria-selected="true"] .dot{background:var(--social); box-shadow:0 0 10px var(--social)}
+  .tab[aria-selected="true"]{color:var(--accent); background:color-mix(in srgb,var(--accent) 10%,transparent);border-color:color-mix(in srgb,var(--accent) 23%,transparent)}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 
   .status{margin-left:auto; display:flex; align-items:center; gap:14px; color:var(--dim); font-size:12px}
-  .live{display:inline-flex; align-items:center; gap:7px}
-  .live .pulse{width:8px; height:8px; border-radius:50%; background:var(--trade); box-shadow:0 0 0 0 rgba(52,211,153,.5); animation:pulse 2.2s infinite}
-  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(52,211,153,.45)}70%{box-shadow:0 0 0 7px rgba(52,211,153,0)}100%{box-shadow:0 0 0 0 rgba(52,211,153,0)}}
+  .status .live{display:inline-flex; align-items:center; gap:7px}
+  .status[data-state=error] .pulse{background:var(--neg);animation:none}
+  .status[data-state=busy] .pulse{background:var(--mine);animation:none}
+  .live .pulse{width:7px;height:7px;border-radius:50%;background:var(--trade);box-shadow:0 0 0 4px #34d39912}
   .iconbtn{
     appearance:none; border:1px solid var(--border); background:var(--panel); color:var(--dim);
     width:30px; height:30px; border-radius:7px; cursor:pointer; font-size:14px; line-height:1;
@@ -86,7 +72,7 @@
   /* ---------- stage ---------- */
   .stage{flex:1; display:flex; flex-direction:column; width:100%; max-width:1440px; margin:0 auto; padding:20px 20px 64px}
   .head{display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin:4px 2px 18px}
-  .head h1{margin:0; font-size:19px; font-weight:650; letter-spacing:-.01em}
+  .head h1{margin:0; font-size:24px; font-weight:700; letter-spacing:-.025em}
   .head .sub{color:var(--dim); font-size:12.5px; margin-top:3px}
   .head .sub b{color:var(--text); font-weight:600}
   .chip{
@@ -99,10 +85,11 @@
   /* ---------- kpi ---------- */
   .kpis{display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; margin-bottom:12px}
   .kpi{
-    border:1px solid var(--border); background:linear-gradient(180deg,var(--panel-2),var(--panel));
+    border:1px solid var(--border); background:var(--panel);
     border-radius:var(--radius); padding:12px 14px; position:relative; overflow:hidden;
   }
-  .kpi::before{content:""; position:absolute; left:0; top:0; bottom:0; width:2px; background:var(--accent,var(--oc)); opacity:.75}
+  .kpi:first-child{background:color-mix(in srgb,var(--accent) 7%,var(--panel));border-color:color-mix(in srgb,var(--accent) 30%,var(--panel))}
+  .kpi:first-child .v{color:var(--accent)}
   .kpi .k{color:var(--dim); font-size:11.5px; letter-spacing:.3px; text-transform:uppercase; font-weight:600}
   .kpi .v{font-family:var(--mono); font-variant-numeric:tabular-nums; font-size:22px; font-weight:600; margin-top:6px; letter-spacing:-.02em; line-height:1.1}
   .kpi .s{color:var(--faint); font-size:11.5px; margin-top:5px; font-family:var(--mono)}
@@ -128,7 +115,10 @@
   }
   .panel .ph h2{margin:0; font-size:12.5px; font-weight:600; letter-spacing:.4px; text-transform:uppercase; color:#aab6c6}
   .panel .ph .meta{color:var(--faint); font-size:11.5px; font-family:var(--mono)}
-  .panel .pb{padding:4px 0}
+  .panel .pb{padding:4px 0;overflow-x:auto;scrollbar-color:#405569 transparent;scrollbar-width:thin}
+  .grid,.panel,.stage,#view,.tpage{min-width:0}
+  .panel .ph h2{flex-shrink:0}
+  .panel .ph .meta{text-align:right;overflow-wrap:anywhere}
 
   table{width:100%; border-collapse:collapse; font-size:12.5px}
   thead th{
@@ -181,9 +171,10 @@
   @keyframes sk{to{transform:translateX(100%)}}
   .sk-line{height:12px; margin:9px 14px}
 
-  .seg{display:inline-flex; border:1px solid var(--border); border-radius:6px; overflow:hidden}
-  .seg button{appearance:none; border:0; background:transparent; color:var(--dim); font:inherit; font-size:11.5px; padding:4px 9px; cursor:pointer; font-family:var(--mono)}
-  .seg button[aria-pressed="true"]{background:var(--panel-2); color:var(--text)}
+  .seg{display:inline-flex;gap:2px;border:1px solid var(--border);border-radius:9px;padding:3px;background:var(--bg)}
+  .seg button{appearance:none;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--dim);font:600 12px var(--sans);min-height:29px;padding:4px 12px;cursor:pointer;transition:background .18s,color .18s}
+  .seg button:hover{color:white;background:var(--panel)}
+  .seg button[aria-pressed="true"]{background:var(--panel-2);border-color:#344858;color:var(--accent);box-shadow:0 2px 4px #0004}
 
   .foot{margin-top:auto; padding-top:22px; color:var(--faint); font-size:11.5px; display:flex; gap:16px; flex-wrap:wrap; align-items:center}
   .foot a{color:var(--dim); text-decoration:none; border-bottom:1px dotted var(--border)}
@@ -201,7 +192,8 @@
 .tokbar i{display:block;height:100%}
 .minibar{display:block;height:4px;background:var(--border-soft);border-radius:2px;margin-top:3px;overflow:hidden}
 .minibar i{display:block;height:100%;background:var(--oc)}
-.sortable{cursor:pointer;user-select:none}
+  .sortable{user-select:none}
+  .sortable button{background:none;border:0;color:inherit;font:inherit;letter-spacing:inherit;cursor:pointer;padding:2px 0}
 .sortable:hover{color:var(--text)}
 th.sorted{color:var(--text)}
 
@@ -230,21 +222,210 @@ th.sorted{color:var(--text)}
     body.live .tpage{overflow:visible}
     canvas.chart{height:200px}
   }
+  .usage{margin-bottom:12px;--line:var(--mint)}
+  .usage[data-mode=uncached]{--line:var(--oc)}
+  .usage .ph{padding:10px 16px;flex-wrap:wrap}
+  .usage .ph h2{font-size:15px;color:var(--text);text-transform:none}
+  .usage .seg button[aria-pressed=true]{color:var(--line)}
+  .usage-main{display:grid;grid-template-columns:minmax(0,1fr) 310px}
+  .series{padding:16px 22px 16px 18px;min-width:0}
+  .readout{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--dim)}
+  .readout strong{font:700 30px var(--mono);color:var(--line);letter-spacing:-1px}
+  .readout time{font:600 13px var(--mono);color:var(--text)}
+  .plot{position:relative;height:148px;margin:16px 5px 0 58px;touch-action:pan-y;cursor:crosshair}
+  .plot svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+  .tick{position:absolute;left:0;right:0;border-top:1px dashed #304051;pointer-events:none}
+  .tick span{position:absolute;right:calc(100% + 10px);transform:translateY(-55%);font:11px var(--mono);color:var(--faint)}
+  .guide{position:absolute;top:0;bottom:0;border-left:1px dashed var(--line);pointer-events:none}
+  .guide i{position:absolute;left:-1px;width:10px;height:10px;border-radius:50%;transform:translate(-50%,-50%);background:var(--bg);border:2px solid var(--line);box-shadow:0 0 0 5px #6cf2d51a}
+  .axis{margin:10px 0 0 56px;display:flex;justify-content:space-between;font:11px var(--mono);color:var(--faint)}
+  .leaders{padding:20px 18px;border-left:1px solid var(--border);background:#0d151e;display:flex;flex-direction:column;justify-content:center;gap:7px}
+  .leaders h3{font-size:13px;margin:0 0 5px;display:flex;justify-content:space-between;align-items:baseline}
+  .leaders small{font:11px var(--mono);color:var(--faint)}
+  .rank{position:relative;display:grid;grid-template-columns:24px 1fr auto;align-items:center;text-align:left;background:transparent;border:1px solid transparent;border-radius:6px;padding:10px 8px 14px;color:var(--dim);font:13px var(--mono);cursor:pointer}
+  .rank b{color:var(--text);font-size:15px}
+  .rank::after{content:"";position:absolute;left:32px;bottom:7px;height:3px;border-radius:2px;background:var(--line);width:calc((100% - 42px)*var(--ratio));opacity:.5}
+  .rank[aria-pressed=true],.rank:hover{background:var(--panel-2);border-color:var(--border);color:var(--text)}
+  .rank[aria-pressed=true] b{color:var(--line)}
+  .rank[aria-pressed=true]::after{opacity:1}
+  .metric-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:14px;gap:20px}
+  .metric-grid>div{min-width:0}
+  .metric-grid .mono{white-space:nowrap}
+  .metric-grid .bar-label{display:none}
+  .axis:has(:only-child){justify-content:center}
+  .kpis:has(>:nth-child(6):last-child){grid-template-columns:repeat(6,minmax(0,1fr))}
+  .kpi .s,.kpi .v{overflow-wrap:anywhere}
+  .kpi.up .v{color:var(--trade)}.kpi.down .v{color:var(--neg)}
+  #view>.panel+.panel{margin-top:12px}
+  .social-bars{display:flex;gap:5px;padding:9px 14px;height:118px;min-width:515px}
+  @media(max-width:1160px){.metric-grid,.kpis:has(>:nth-child(6):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}}
+  @media(max-width:950px){
+    html{scroll-padding-top:100px}
+    .topbar{gap:8px;padding:8px 14px;flex-wrap:wrap}
+    .status{width:auto;margin-left:auto;gap:10px}
+    .tabs{order:3;width:100%;margin:0;display:grid;grid-template-columns:repeat(4,1fr)}
+    .tab{padding:8px 2px;justify-content:center;gap:5px}
+    .usage-main{grid-template-columns:minmax(0,1fr)}
+    .leaders{border-left:0;border-top:1px solid var(--border);padding:12px;gap:2px}
+    .rank{padding:7px 8px 11px}.rank::after{bottom:4px}
+    .head{gap:9px}
+  }
+  @media(max-width:640px){
+    .stage,body.live .stage{padding:10px 10px 32px}
+    .topbar{padding:7px 10px;gap:6px}
+    .tab{font-size:12px;min-height:38px}.tab svg{width:15px;height:15px}
+    .brand{gap:6px}.brand b{font-size:17px}.brand span{display:none}
+    .status{font-size:11px}.iconbtn{height:34px;width:34px}
+    .head{margin:0 0 10px}.head h1{font-size:20px}.head .sub{font-size:12px}
+    .kpis,.kpis:has(>:nth-child(6):last-child){grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:9px}
+    .kpi{padding:9px 10px}.kpi .v{font-size:19px;overflow-wrap:anywhere}.kpi .s{font-size:11px;overflow-wrap:anywhere}
+    .panel .ph{padding:9px 10px;gap:5px}.panel .ph h2{flex-shrink:1}.panel .ph .meta{font-size:11px}
+    .usage .ph h2{font-size:13px}.seg button{padding:4px 10px;min-height:32px}
+    .series{padding:10px 14px}.readout{gap:2px 9px}.readout strong{font-size:24px}.plot{height:116px;margin-top:13px}
+    .metric-grid{grid-template-columns:1fr}.metric-grid .bar-label{display:block}
+    .social-bars{min-width:0;gap:3px;padding-inline:8px}
+    .social-bars>div:nth-child(even) .mono{visibility:hidden}
+    .chartgrid{grid-template-columns:minmax(0,1fr)}
+    .foot{flex-wrap:wrap}
+  }
+  @media(max-width:380px){.tab svg{display:none}.seg button{padding-inline:7px}.status{gap:6px}}
+  #keyRuo{margin-bottom:12px;flex:none;border-color:#354562}
+  #keyRuo .ph{padding-block:8px;background:#151f30;flex-wrap:wrap}
+  #keyRuo .ph h2{display:flex;align-items:center;gap:9px;color:#d9e6ff;font-size:14px;text-transform:none}
+  #keyRuo .ph h2::before{content:"";width:8px;height:8px;background:#9bbaff;transform:rotate(45deg)}
+  #keyRuo .meta{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  #keyRuo .errnote{color:#ffbb73;font-size:12px;padding:8px 14px}
+  #keyRuo button{color:#bad0ff;background:none;border:0;cursor:pointer;font:600 12px var(--sans);padding:5px}
+  #keyRuo button:hover{color:#fff}
+  .kr-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:12px 0}
+  .kr-summary>div{padding:0 16px;border-left:1px solid var(--border);min-width:0}
+  .kr-summary>div:first-child{border:0}
+  .kr-summary b{display:block;font:600 20px var(--mono);margin:3px 0;overflow-wrap:anywhere}
+  .kr-summary>div:first-child b{color:#afcaff}
+  .kr-summary span,.kr-summary small{display:block;font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+  .kr-summary small{font-size:11.5px;color:var(--faint)}
+  #krDetail{border-top:1px solid var(--border);padding-top:0}
+  #krDetail caption{text-align:left;padding:9px 14px;font-weight:600;color:#c6d8fd}
+  #krDetail p{margin:10px 14px;color:var(--dim);font-size:12px}
+  @media(max-width:740px){
+    .kr-summary{grid-template-columns:1fr 1fr;row-gap:12px;padding:10px 0}
+    .kr-summary>div{padding:0 10px}.kr-summary>div:nth-child(odd){border:0}
+    .kr-summary b{font-size:17px}#keyRuo .meta{gap:5px;font-size:11px}
+    #krDetail table,#krDetail caption,#krDetail tbody{display:block}
+    #krDetail thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+    #krDetail tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 4px;padding:9px 10px;border-top:1px solid var(--border)}
+    #krDetail td{padding:0;border:0;font-size:12px;text-align:left;overflow-wrap:anywhere;white-space:normal}
+    #krDetail td:first-child{grid-column:span 2;color:#bcd1fc;font-weight:600}
+    #krDetail td:nth-child(2){text-align:right;color:var(--dim)}
+    #krDetail td:nth-child(2)::after{content:' 次'}
+    #krDetail td:nth-child(n+3)::before{display:block;content:attr(data-label);font:11px var(--sans);color:var(--faint);margin-bottom:2px}
+    #krDetail caption,#krDetail p{font-size:11px}
+  }
+  /* 桌面總覽：只顯示目前分頁的主圖與摘要，完整報表按需建立。 */
+  [hidden]{display:none!important}
+  body{--gutter:clamp(24px,5vw,100px);--tint:color-mix(in srgb,var(--accent) 11%,transparent);font-variant-numeric:tabular-nums}
+  .topbar{padding:0 max(var(--gutter),(100vw - 1400px)/2);height:68px;flex:none;display:grid;grid-template-columns:1fr auto 1fr;gap:12px;background:#0e1013;backdrop-filter:none}
+  .brand{gap:9px}.brand b{font:750 21px var(--sans);letter-spacing:-1px}.brand .mark{color:var(--accent)}.brand span{display:none}
+  .tabs{display:flex;order:0;margin:0;width:auto;gap:12px;height:100%}
+  .tab,.tab[aria-selected=true]{padding:0 13px;font-size:14px;border:0;background:transparent;border-radius:0;position:relative;gap:9px;white-space:nowrap}
+  .tab[aria-selected=true]::after{content:"";position:absolute;bottom:0;left:10px;right:10px;height:2px;background:currentColor}
+  .tab:hover{color:var(--text);background:none}
+  .status{gap:16px;white-space:nowrap}.status #updated{font:12px var(--mono);color:var(--faint)}
+  .iconbtn{width:34px;height:34px;border-radius:50%;background:transparent}
+  .stage{padding:32px var(--gutter) 20px;max-width:calc(1400px + var(--gutter)*2)}
+  .head{align-items:center;flex-direction:row;margin:0 0 24px;gap:16px}
+  .head h1{font-size:clamp(24px,2.2vw,34px);font-weight:650;letter-spacing:-.04em}
+  .head .sub{font-size:13px;color:var(--faint);margin-top:4px}
+  .actions{display:flex;align-items:center;gap:15px;flex-wrap:wrap;justify-content:flex-end}
+  .seg{border-color:var(--border);background:#111317;border-radius:11px}
+  .seg button{font-weight:500;padding:5px 12px;border-radius:8px}
+  .seg button[aria-pressed=true]{color:var(--text);background:#292d33;border-color:#343941;box-shadow:none}
+  .quiet{display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;border:1px solid var(--border);font:550 13px var(--sans);padding:9px 14px;border-radius:10px;color:var(--text);background:var(--panel);white-space:nowrap;transition:background .15s,color .15s}
+  .quiet:hover{background:var(--panel-2);color:var(--accent)}.quiet svg{width:16px;height:16px}
+  .foot{margin-top:auto;border-top:1px solid var(--border-soft);padding-top:16px;font:12px var(--sans);gap:20px}
+  .foot kbd{font:12px var(--mono);color:var(--dim);margin-inline:6px 2px}
+  body:not(.full) #view{flex:0 0 auto;margin-bottom:30px}
+  #view.overview{display:grid;grid-template-columns:minmax(0,1.95fr) minmax(305px,1fr);gap:20px;--pad:clamp(20px,2.3vw,36px);--high:clamp(350px,46vh,500px)}
+  .hero,.feature{position:relative;isolation:isolate;min-width:0;min-height:var(--high);border:1px solid var(--border);border-radius:22px;overflow:hidden;background:var(--panel);padding:var(--pad);display:flex;flex-direction:column}
+  .hero{background:linear-gradient(155deg,#1a1e23,#121519 86%)}
+  .hero::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;background:radial-gradient(circle,#ffffff16 .75px,transparent 1px) 0 0/15px 15px;mask-image:linear-gradient(25deg,transparent 35%,black)}
+  .feature{background:radial-gradient(ellipse at 85% 40%,var(--tint),transparent 72%),var(--panel)}
+  .hero-top,.feature-top,.overview .ph{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:30px}
+  .overview h2,.strip h2{font:600 15px var(--sans);margin:0;letter-spacing:.01em;color:var(--dim)}
+  .overview .ph{padding:0;border:0;background:none}.overview .ph h2{text-transform:none;font:600 15px var(--sans);color:var(--dim)}
+  .hero .seg button{font-size:12px;min-height:26px;padding:3px 12px}
+  .hero .figure,.overview .readout strong{font:550 clamp(44px,4.25vw,72px)/1.15 var(--sans);letter-spacing:-.055em;color:var(--text);white-space:nowrap}
+  .hero .figure{margin:10px 0 0}.figure small{font:500 17px var(--sans);color:var(--dim);letter-spacing:0;margin-left:10px}
+  .caption,.overview time{font:13px var(--sans);color:var(--faint)}
+  .hero .caption{margin:6px 0 0}.hero .caption b{font-weight:600;color:var(--accent)}
+  .overview .usage{--line:var(--accent);margin:0}.overview .usage[data-mode=uncached]{--line:#80bcff}
+  .overview .usage-main,.overview .series{display:flex;flex-direction:column;flex:1;padding:0;min-width:0}
+  .overview .readout{margin-top:10px;gap:5px 16px}.overview .readout time{color:var(--dim)}
+  .overview .plot,.flow{position:relative;flex:1;margin:30px 4px 0;height:auto;min-height:126px;border-bottom:1px solid #ffffff0e}
+  .overview .guide{border-color:color-mix(in srgb,var(--line) 60%,transparent)}
+  .overview .tick{border-color:#ffffff12}.overview .tick span{display:none}
+  .overview .axis,.x-axis{margin:12px 0 0;display:flex;justify-content:space-between;color:var(--faint);font:12px var(--sans)}
+  .flow{background:linear-gradient(#ffffff10 1px,transparent 1px) 0 0/100% 33.333%}
+  .flow svg{display:block;position:absolute;width:100%;height:100%;inset:0;overflow:visible;color:var(--accent)}
+  .flow .tip{position:absolute;width:11px;height:11px;transform:translate(-50%,-50%);border-radius:50%;background:var(--accent);box-shadow:0 0 0 6px var(--tint),0 0 18px var(--accent)}
+  .feature .figure{font:550 clamp(30px,2.8vw,48px)/1.2 var(--sans);letter-spacing:-.045em;margin:10px 0}
+  .feature-foot{margin-top:auto;display:flex;justify-content:space-between;gap:10px;align-items:end}
+  .feature-foot b{font:550 21px var(--sans);display:block;letter-spacing:-.02em;margin-top:3px;color:var(--text)}
+  .feature-foot>div:last-child{text-align:right}
+  .feature-art{flex:1;position:relative;min-height:130px;margin:5px calc(var(--pad)*-1)}
+  .feature-art svg{position:absolute;width:100%;height:100%;color:var(--accent)}
+  .feature-top .link,.link{background:none;border:0;color:var(--dim);font:13px var(--sans);cursor:pointer;padding:5px 0}.link:hover{color:var(--accent)}
+  .strip{grid-column:1/-1;display:flex;align-items:center;gap:var(--pad);padding:24px var(--pad);border:1px solid var(--border);border-radius:18px;background:#14171b;min-height:110px}
+  .strip h2{color:var(--text);white-space:nowrap}.strip .caption{margin-top:5px;display:block;white-space:nowrap}
+  .tiles{flex:1;display:flex;gap:24px;min-width:0}.tile{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:9px;font-size:13px}
+  .tile>div{display:flex;align-items:center;justify-content:space-between;gap:8px}.tile b{font-weight:550;color:var(--text)}.tile em{font-style:normal;color:var(--faint);font-size:12px}
+  .track{display:block;overflow:hidden;background:#2a3038;border-radius:5px;height:6px}.track i{display:block;height:100%;background:var(--accent);border-radius:inherit}
+  .tile .track i{background:var(--paint,var(--accent))}
+  .strip .link{width:34px;height:34px;flex:none;border-radius:50%;border:1px solid var(--border);font-size:17px}.strip .link:hover{background:var(--tint)}
+  .rebate{grid-column:1/-1;padding:20px var(--pad,24px);border:1px solid var(--border);border-radius:18px;background:#14181c}
+  .rebate .line{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--dim);font-size:13px}
+  .rebate b{color:var(--accent);font-weight:600}.rebate h2{color:var(--text);margin:0;font:600 15px var(--sans)}
+  .rebate .track{margin:14px 0 9px;height:7px}.rebate .link{padding:0 0 0 16px}.rebate .caption{margin:10px 0 0}
+  .tiers{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:16px}
+  .tiers span{border:1px solid var(--border);border-radius:9px;padding:9px 12px;font-size:13px;color:var(--dim)}
+  .tiers .next{border-color:var(--mint);background:var(--tint)}.tiers .earned{color:var(--mint)}.tiers small{display:block;margin-top:4px;font-size:12px}
+  #keyRuo .rebate{border-radius:0;border:0;border-top:1px solid var(--border);padding:16px}
+  .overview .warn{color:#ffc268}.hero-top .seg{max-width:72%;overflow:auto}.hero-top h2{white-space:nowrap}
+  .feature .flow{min-height:90px}.feature .flow svg{color:var(--curve,var(--accent))}.feature .flow .tip{background:var(--curve,var(--accent))}
+  .hero .caption .cchg{font-size:13px;margin-left:6px}.hero .caption .cchg.up{color:var(--mint)}.hero .caption .cchg.down{color:var(--neg)}
+  .tile em{overflow-wrap:anywhere}.tiles .tile b{overflow-wrap:anywhere}.tile strong{font:550 20px var(--sans)}
+  .day-bars button{min-width:0}.day-bars button[aria-pressed=true]{color:var(--accent)}
+  .legend{display:flex;flex-wrap:wrap;gap:7px 16px;justify-content:center;color:var(--dim);font-size:12px}
+  .legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+  .day-bars{display:flex;gap:clamp(6px,1vw,20px);flex:1;margin:26px 0 0;min-height:130px}
+  .day-bars button{flex:1;border:0;cursor:pointer;background:none;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:10px;padding:0;font:12px var(--sans);color:var(--faint)}
+  .day-bars i{width:80%;max-width:36px;border-radius:7px 7px 3px 3px;background:color-mix(in srgb,var(--accent) 33%,transparent);min-height:2px;transition:background .15s}
+  .day-bars button:is(:hover,:focus-visible,[aria-pressed=true]) i{background:var(--accent)}
+  .ring{position:relative;flex:1;min-height:156px;margin:18px 0}.ring svg{position:absolute;inset:0;width:100%;height:100%}
+  .ring div{position:absolute;inset:0;display:grid;align-content:center;text-align:center}.ring b{font-size:24px;letter-spacing:-.05em}
+  .chart-area{position:relative;flex:1;min-height:150px;margin-top:22px}.chart-area canvas.chart{position:absolute;inset:0;width:100%;height:100%}
+  .overview .hero .empty,.feature .empty{margin:auto;line-height:1.8}
+  .overview .loading{height:var(--high);border-radius:22px}
+  body.full .stage{max-width:1550px}body.full .panel{content-visibility:auto;contain-intrinsic-size:auto 240px}body.full .usage,body.full #keyRuo,body.live .panel{content-visibility:visible}
+  @media(max-height:800px){.topbar{height:58px}.stage{padding-top:22px}.head{margin-bottom:18px}#view.overview{--pad:22px;--high:335px;gap:16px}.strip{min-height:96px;padding-block:18px}.hero .figure,.overview .readout strong{font-size:46px}}
+  @media(max-width:1100px){body{--gutter:24px}.tabs{gap:3px}.tab{padding:0 9px}.status #updated{display:none}#view.overview{--pad:22px;gap:14px}.tiles{gap:15px}.tile>div{flex-wrap:wrap}.head .sub{display:none}.strip{gap:18px}.strip .caption{white-space:normal}.day-bars{gap:6px}.hero .seg button{padding-inline:8px}}
+  @media(max-width:880px){.topbar{grid-template-columns:auto 1fr auto;gap:6px}.tabs{justify-content:center}.tab svg,.status .live,#headChips .chip{display:none}#view.overview{grid-template-columns:1fr}.feature{min-height:310px}.strip{flex-wrap:wrap}.tiles{min-width:70%}.head{flex-wrap:wrap}.actions{gap:7px}.head h1{font-size:22px}}
+  @media(prefers-reduced-motion:no-preference){.arrive{animation:arrive .22s ease-out}@keyframes arrive{from{opacity:.3;transform:translateY(5px)}}}
 </style>
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="mark"></span><b>minmon</b><span>MONITOR</span><span>v__VERSION__</span></div>
-  <div class="tabs" role="tablist" aria-label="Sections">
-    <button class="tab" role="tab" data-tab="mining" aria-selected="false"><span class="dot"></span>Mining</button>
-    <button class="tab" role="tab" data-tab="trading" aria-selected="false"><span class="dot"></span>Trading</button>
-    <button class="tab" role="tab" data-tab="oc" aria-selected="false"><span class="dot"></span>OC Stats</button>
-    <button class="tab" role="tab" data-tab="social" aria-selected="false"><span class="dot"></span>Social</button>
+  <div class="brand"><svg class="mark" viewBox="0 0 28 28" aria-hidden="true"><path d="M3 21V12L10 6V21L17 11V21L24 4" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/></svg><b>minmon</b><span>v__VERSION__</span></div>
+  <div class="tabs" role="tablist" aria-label="監控分頁">
+    <button class="tab" role="tab" data-tab="mining" aria-selected="false"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9z"/></svg>挖礦</button>
+    <button class="tab" role="tab" data-tab="trading" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M3 18l7-8 4 4 7-9m-6 0h6v6"/></svg>交易</button>
+    <button class="tab" role="tab" data-tab="oc" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M4 19V9m5 10V4m6 15v-6m5 6V7"/></svg>OC Stats</button>
+    <button class="tab" role="tab" data-tab="social" aria-selected="false"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20a7 6 0 0114 0M16 4a4 4 0 010 8m2 3a6 6 0 014 5"/></svg>社群</button>
   </div>
   <div class="status">
-    <span class="live"><span class="pulse" id="pulse"></span><span id="liveText">live</span></span>
+    <span class="live"><span class="pulse" id="pulse"></span><span id="liveText">連線中</span></span>
     <span id="updated">—</span>
-    <button class="iconbtn" id="refresh" title="立即更新 (R)" aria-label="Refresh">
+    <button class="iconbtn" id="refresh" title="立即更新 (R)" aria-label="立即更新">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
     </button>
   </div>
@@ -256,14 +437,14 @@ th.sorted{color:var(--text)}
       <h1 id="title">Mining</h1>
       <div class="sub" id="subtitle">GPU 算力與 Pearl 網路</div>
     </div>
-    <div id="headChips" style="display:flex; gap:8px; flex-wrap:wrap"></div>
+    <div class="actions"><div id="headChips" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"></div><button id="detailSwitch" class="quiet" aria-pressed="false" title="切換總覽與明細 (D)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M7 5h10M7 10h10M7 15h10M3 5h.1M3 10h.1M3 15h.1"/></svg><span>查看明細</span></button></div>
   </div>
-  <div id="error"></div>
-  <div id="view"></div>
+  <div id="error" role="alert"></div>
+  <section id="keyRuo" class="panel" aria-label="KeyRuo 帳戶用量" hidden></section>
+  <div id="view" role="tabpanel" aria-labelledby="title"></div>
   <footer class="foot">
-    <span>唯讀監控 · 不持私鑰、不下單</span>
-    <span>來源：nvidia-smi / SRBMiner · unMineable · Vest Markets · Hyperliquid · Solana RPC · opencode.db</span>
-    <span style="margin-left:auto">鍵盤：← → 切頁 · R 更新</span>
+    <span>minmon　v__VERSION__　／　唯讀監控</span>
+    <span style="margin-left:auto"><kbd>← →</kbd> 切頁　<kbd>D</kbd> 明細　<kbd>R</kbd> 更新</span>
   </footer>
 </main>
 
@@ -275,15 +456,16 @@ th.sorted{color:var(--text)}
 
   // 輪播秒數：URL ?rotate=N 可調（0 = 關閉），預設 30 秒（參考 hl-status 兩頁輪播）
   const ROT = (() => { try { const v = new URLSearchParams(location.search).get("rotate"); if (v === null) return 30; const n = parseInt(v, 10); return isNaN(n) ? 30 : Math.max(0, n); } catch { return 30; } })();
-  const state = { tab: "mining", data: {}, loading: false, error: null, updated: null, ocDays: 7, sortKey: "cost", sortDir: -1,
+  const state = { tab: "mining", data: {}, error: null, updated: {}, ocDays: 7, sortKey: "cost", sortDir: -1,
+    full: false, mineMode:'hash', symbol:null, socialDay:null,
     rotateSec: ROT, tpage: "market", rotAt: 0, rotTimer: null, rotBarTimer: null,
     chartSymbols: [], chartLock: (() => { try { return localStorage.getItem("minmon.chartLock") === "1"; } catch { return false; } })(),
     midHist: {}, lastMid: {}, vestBase: null };
   const META = {
-    mining: { title: "Mining", sub: "GPU 算力與 Pearl 網路", accent: "#f5a524" },
-    trading: { title: "Trading", sub: "Vest Funded · Hyperliquid · Solana", accent: "#34d399" },
-    oc: { title: "OC Stats", sub: "opencode 用量、花費與模型排行", accent: "#38bdf8" },
-    social: { title: "Social", sub: "Threads 指標 · YT/FB/IG/Threads/X 觀看紀錄", accent: "#f472b6" },
+    mining: { title: "挖礦監控", sub: "顯示卡與礦池狀態", accent: "#ffb563" },
+    trading: { title: "交易監控", sub: "市場走勢與持倉", accent: "#86baff" },
+    oc: { title: "OpenCode", sub: "本機用量與 KeyRuo 帳戶", accent: "#76e5c9" },
+    social: { title: "社群動態", sub: "觀看習慣與平台分布", accent: "#f09fc1" },
   };
 
   // ---------- formatters ----------
@@ -321,6 +503,104 @@ th.sorted{color:var(--text)}
   const empty = (t) => `<div class="empty">${esc(t)}</div>`;
 
   // ---------- mining ----------
+  // 總覽只建立可見內容，表格與報表留到開啟明細時再算。
+  const more = '<button class="link" data-more aria-label="查看完整明細" title="查看明細">↗</button>';
+  const paint = ['var(--accent)', '#87a9ef', '#aa92dd', '#66cbb5', '#d7b277'];
+  const track = (ratio, color) => `<span class="track"><i style="width:${Math.max(0,Math.min(100,ratio*100))}%;--paint:${color}"></i></span>`;
+  function strip(title, sub, tiles) {
+    return `<section class="strip"><div><h2>${title}</h2><span class="caption">${sub}</span></div><div class="tiles">${tiles}</div>${more}</section>`;
+  }
+  function tile(label, text, ratio, i = 0) {
+    return `<div class="tile"><div><b>${esc(label)}</b><em>${esc(text)}</em></div>${ratio == null ? '' : track(ratio,paint[i%paint.length])}</div>`;
+  }
+  // 曲線穿過每個實際測量點，時間間隔不等時仍依時間定位。
+  function historyGraph(series, unit) {
+    if (series.length < 2) return empty('正在收集趨勢，下一筆資料到達後顯示');
+    const vs = series.map(p=>p.v), low = Math.min(...vs), high = Math.max(...vs);
+    const start = series[0].t, end = series.at(-1).t;
+    const span = Math.max(high-low, high*.02, .001);
+    const pts = series.map(({v,t},i)=>[+(100*(end>start ? (t-start)/(end-start) : i/(series.length-1))).toFixed(3), +(50-80*(v-(high+low)/2)/span).toFixed(3)]);
+    let path = `M${pts[0]}`;
+    for (let i=1; i<pts.length; i++) {
+      const [x0,y0] = pts[i-1], [x,y] = pts[i], dx = (x-x0)*.34;
+      path += pts.length < 45 ? `C${x0+dx},${y0} ${x-dx},${y} ${x},${y}` : `L${x},${y}`;
+    }
+    const stamp = t=>end-start>=86400000 ? new Date(t).toLocaleDateString('zh-TW',{month:'numeric',day:'numeric'}) : clock(t).slice(0,5);
+    return `<div class="flow" role="img" aria-label="最低 ${nf(low,2)}，最高 ${nf(high,2)} ${unit}" title="${nf(low,2)} — ${nf(high,2)} ${unit}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="area" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".25"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><path d="${path}V100H0Z" fill="url(#area)"/><path d="${path}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg><i class="tip" style="left:100%;top:${pts.at(-1)[1]}%"></i></div><div class="x-axis"><span>${stamp(start)}</span><span>${stamp(end)}</span></div>`;
+  }
+
+  const rotor = `<g id="rotor"><circle r="49" stroke="currentColor" stroke-opacity=".48" fill="#161819"/><circle r="45" fill="#0e1115" stroke="#5d5345"/>
+    ${Array.from({length:11},(_,i)=>`<path transform="rotate(${i*360/11})" d="M-4-12 Q-3-34 15-41 Q27-36 31-29 Q10-28 6-11Z" fill="url(#blade)" stroke="currentColor" stroke-opacity=".42" stroke-width=".55"/>`).join('')}
+    <circle r="13" fill="#2c2b29" stroke="currentColor"/><path d="M-6 4V-1L-2-5V4L2-2V4L6-6" fill="none" stroke="currentColor" stroke-width="1.7"/></g>`;
+  const gpuArt = `<div class="feature-art"><svg viewBox="0 0 360 192" aria-hidden="true"><defs><linearGradient id="blade" x2="1" y2="1"><stop stop-color="#8e7254"/><stop offset="1" stop-color="#232424"/></linearGradient>${rotor}</defs>
+    <g transform="translate(178 96) rotate(-10) skewX(9) scale(1 .92)">
+    <path d="M-135-59L-124-71H118L138-57V49L124 61H-124L-135 50Z" fill="#1b1c1d" stroke="#967c5f"/>
+    <path d="M-127 55H123L138 43V55L123 68H-127Z" fill="#100f0e" stroke="#705f4d"/>
+    <path d="M-145-72H-134V68H-145M-148-43V-17M-148-9V14M-148 21V46" stroke="#e5bd89" stroke-width="3" fill="none"/>
+    <path d="M-107 73H-87M-82 73H8" stroke="currentColor" stroke-width="7" stroke-dasharray="2 1"/>
+    <path d="M-120-59H0L18-43H123M-120 42H-13L5 54H119" stroke="currentColor" stroke-width="2" fill="none"/>
+    <use href="#rotor" x="-61" y="-4"/><use href="#rotor" x="61" y="-4"/>
+    <path d="M118-33V33M123-33V33M128-33V33" stroke="#8e7254" stroke-dasharray="3 2"/></g></svg></div>`;
+
+  function miningOverview(s) {
+    const gpu = (s.gpuRows || []).slice().sort((a,b)=>(b.tempC||0)-(a.tempC||0))[0];
+    const diff = state.mineMode === 'difficulty', miner = s.miner || {};
+    const series = (diff ? s.diffHistory : s.hashHistory)?.filter(p=>Number.isFinite(diff?p.d:p.h)&&Number.isFinite(p.t)).map(p=>({t:p.t,v:diff?p.d/1e6:p.h/1e12})) || [];
+    const v = diff ? series.at(-1)?.v : Number.isFinite(miner.hashrate1m) ? miner.hashrate1m/1e12 : null;
+    const unit = diff ? 'M' : 'TH/s';
+    const title = diff ? '網路難度' : '一分鐘平均算力';
+    const summary = diff ? s.pearl?.inSync == null ? '等待網路狀態' : s.pearl.inSync ? '區塊已同步' : '區塊同步中' : esc(miner.algorithm || '正在取得礦機狀態');
+    const assets = (s.assets || []).slice(0,4).map((a,i)=>{
+      const threshold=Number(a.threshold ?? a.min_withdrawal_threshold), amount=Number(a.amount);
+      const ratio = threshold>0 && Number.isFinite(amount) ? amount/threshold : null;
+      return tile(a.coin,ratio==null?'—':ratio>=1?'已達門檻':pct(ratio*100,0),ratio,i);
+    }).join('');
+    return [`<section class="hero"><div class="hero-top"><h2>${title}</h2><div class="seg"><button id="mineHash" data-mine="hash" aria-pressed="${!diff}">算力</button><button id="mineDiff" data-mine="difficulty" aria-pressed="${diff}">難度</button></div></div>
+      <div class="figure">${nf(v,2)}<small>${unit}</small></div><div class="caption">${summary}</div>${historyGraph(series,unit)}</section>`,
+      `<aside class="feature"><div class="feature-top"><h2>${s.gpuRows?.length>1?'溫度最高的顯示卡':'顯示卡'}</h2><button class="link" data-more>硬體明細 ↗</button></div>
+      ${gpu ? `<div style="font-size:21px;margin-top:8px;font-weight:600">${esc(gpu.name?.replace(/^NVIDIA GeForce /,'') || 'GPU')}</div>${gpuArt}<div class="feature-foot"><div class="caption">溫度<b class="${gpu.tempC>=80?'warn':''}">${nf(gpu.tempC)} °C</b></div><div class="caption">功耗<b>${nf(gpu.powerW)} W</b></div></div>` : empty('尚未偵測到顯示卡')}</aside>`,
+      strip('出金進度','礦池資產',assets || '<span class="caption">尚無資產資料</span>')];
+  }
+
+  // 用靜態等高線呈現帳戶卡，不拿裝飾圖形代替實際數據。
+  const terrain = `<div class="feature-art"><svg viewBox="0 0 380 166" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="ridge" x2="0" y2="1"><stop stop-color="#83f5d4"/><stop offset="1" stop-color="#237467"/></linearGradient></defs>
+    <circle cx="258" cy="55" r="30" fill="#a4efd5"/><circle cx="258" cy="55" r="42" fill="none" stroke="#a4efd5" stroke-opacity=".16"/>
+    ${Array.from({length:28},(_,i)=>`<path d="M-5 ${41+4*i} C74 ${5+3*i} 97 ${128+i} 180 ${82+2.5*i} S300 ${24+4*i} 385 ${75+2*i} V178H-5Z" fill="#122723" stroke="url(#ridge)" stroke-width=".9" opacity="${1-i*.021}"/>`).join('')}
+    ${Array.from({length:16},(_,i)=>`<path d="M-5 ${117+2*i} Q60 ${70+6*i} 172 ${112+3*i} T385 ${61+6*i}V185H-5Z" fill="#132420" stroke="#61d4b2" stroke-width=".7" opacity="${.95-i*.045}"/>`).join('')}</svg></div>`;
+  function creditCard() {
+    const k=state.keyRuo;
+    const previous=k?.ok && taipeiDay(k.fetchedAt)!==taipeiDay(Date.now());
+    const note = k?.stale ? '上次資料' : k?.partial ? '僅部分金鑰' : previous ? '等待今日資料' : k?.fetchedAt ? `更新 ${when(k.fetchedAt)}` : '';
+    return `<div class="feature-top"><h2>KeyRuo 可用餘額</h2><button class="link" id="creditMore" data-credit>用量明細 ↗</button></div>
+      ${k?.ok ? `<div class="figure">${usd(k.balance)}</div><div class="caption ${k.stale||k.partial?'warn':''}">${note}</div>${terrain}
+      <div class="feature-foot"><div class="caption">今日請求<b>${previous?'—':nf(k.today.requests)}</b></div><div class="caption">今日 Token<b>${previous?'—':big(k.today.tokens)}</b></div></div>` : empty(k?.error || '正在取得帳戶用量…')}`;
+  }
+  // 官網每日各階獨立累加。用量端點沒有入帳紀錄，試算結果不可加進帳戶餘額。
+  const tiers=[[600,300],[1200,600],[2400,1600],[4800,3300],[9600,9600],[15000,20000]];
+  const taipeiDay=ts=>Math.floor((ts+8*3600000)/86400000);
+  function rebateCard(k) {
+    const spent=k?.today?.actual, now=Date.now(), expired=taipeiDay(k?.fetchedAt)!==taipeiDay(now);
+    const valid=k?.ok && !k.partial && !k.stale && !expired && Number.isFinite(spent) && spent>=0;
+    const next=valid ? tiers.find(([goal])=>spent<goal) : null;
+    const earned=valid ? tiers.reduce((n,[goal,gift])=>n+(spent>=goal?gift:0),0) : null;
+    const open=state.full || state.tiersOpen;
+    const reset=new Date((taipeiDay(now)+1)*86400000).toISOString().slice(5,10).replace('-','/');
+    const reason=!k?'正在讀取用量…':!k.ok?'暫無用量資料':expired?'等待今日用量更新':k.stale?'更新失敗，暫停試算':k.partial?'部分金鑰未取得，暫停試算':'缺少實付金額';
+    const gap=next?next[0]-spent:0;
+    const amount=gap>0&&gap<.005?'不到 $0.01':usd(gap);
+    return `<section class="rebate"><div class="line"><h2>KeyRuo 每日回饋</h2><div>${valid?`今日預估 <b>+${nf(earned)}</b>`:''}
+      ${state.full?'':`<button id="tiersToggle" class="link" aria-expanded="${!!open}" aria-controls="tierList">${open?'收合 ▴':'各階門檻 ▾'}</button>`}</div></div>
+      ${valid?`<div role="progressbar" aria-label="今日消費" aria-valuemin="0" aria-valuemax="${next?.[0]??15000}" aria-valuenow="${Math.min(15000,spent)}">${track(next?spent/next[0]:1,'var(--mint)')}</div><div class="line"><span>今日消費 ${usd(spent)}${next?' / '+usd(next[0],0):''}</span><span>${next?`還差 ${amount}，再回饋 <b>${nf(next[1])}</b>`:'今日已達最高階'}</span></div>`:`<p class="caption">${reason}</p>`}
+      <div id="tierList" ${open?'':'hidden'}><div class="tiers">${tiers.map(([goal,gift])=>`<span class="${valid&&spent>=goal?'earned':next?.[0]===goal?'next':''}">${valid&&spent>=goal?'✓ ':''}${nf(goal)}<small>回饋 ${nf(gift)}</small></span>`).join('')}</div>
+      <p class="caption">每階達標回饋一次，可累加。${reset} 00:00（台灣時間）歸零。依已連接金鑰的今日實付試算，入帳以官網為準。</p></div></section>`;
+  }
+  function ocOverview(d) {
+    const tr=d.trend;
+    return [tr?.dates?.length ? usageChart(tr,true) : `<section class="hero">${empty('等待本機用量統計…')}</section>`,
+      `<aside id="credit" class="feature">${creditCard()}</aside>`,
+      rebateCard(state.keyRuo)];
+  }
+
   function viewMining(d) {
     const s = d?.data || d || {};
     const gpus = s.gpuRows || [];
@@ -333,16 +613,16 @@ th.sorted{color:var(--text)}
     const kp = [
       kpi("總算力", `${totalTh.toFixed(2)}<small>TH/s</small>`, m.algorithm ? esc(m.algorithm) : "—"),
       kpi("接受 Shares", nf(m.accepted), m.rejected != null ? `拒絕 ${nf(m.rejected)}` : "—"),
-      kpi("Pearl 高度", nf(pearl.blockHeight), pearl.inSync ? `<span class="up">同步</span>` : `<span class="down">落後</span>`),
+      kpi("Pearl 高度", nf(pearl.blockHeight), pearl.inSync == null ? "等待資料" : pearl.inSync ? `<span class="up">同步</span>` : `<span class="down">落後</span>`),
       kpi("GPU", nf(gpus.length), m.rigName ? esc(m.rigName) : "本機"),
     ].join("");
 
     const gpuRows = gpus.length ? gpus.map((g) => {
-      const t = g.tempC || 0; const tc = t >= 80 ? "hot" : t >= 68 ? "warm" : "cool";
+      const t = g.tempC; const tc = t >= 80 ? "hot" : t >= 68 ? "warm" : "cool";
       return `<tr>
         <td class="mono muted">${g.index ?? ""}</td>
         <td><span class="coin">${esc(g.name || "GPU")}</span></td>
-        <td class="r"><span class="temp ${tc}"><span class="bar"><i style="width:${Math.min(100, Math.max(0, (t / 95) * 100))}%"></i></span><span class="mono">${t.toFixed(0)}°C</span></span></td>
+        <td class="r">${Number.isFinite(t) ? `<span class="temp ${tc}"><span class="bar"><i style="width:${Math.min(100, Math.max(0, (t / 95) * 100))}%"></i></span><span class="mono">${t.toFixed(0)}°C</span></span>` : '—'}</td>
         <td class="r mono">${g.powerW != null ? g.powerW.toFixed(0) + "W" : "—"}${g.powerLimitW ? `<span class="muted"> /${g.powerLimitW}</span>` : ""}</td>
         <td class="r mono">${g.fanPercent != null ? g.fanPercent + "%" : "—"}</td>
         <td class="r mono">${g.utilization != null ? g.utilization + "%" : "—"}</td>
@@ -448,6 +728,26 @@ th.sorted{color:var(--text)}
   }
 
   // ---------- trading ----------
+  function watchList(s) {
+    return [...new Set([...(s.vest?.positions||[]).map(p=>symOf(p.symbol)),
+      ...(s.hyper?.positions||[]).map(p=>symOf(p.coin)), 'BTC','ETH'].filter(Boolean))];
+  }
+  function tradingOverview(s) {
+    const h=s.hyper, v=s.vest, stats=h?.stats || {};
+    const symbols=watchList(s).slice(0,4), sym=symbols.includes(state.symbol)?state.symbol:symbols[0];
+    state.chartSymbols=[sym];
+    const tabs=symbols.map(x=>`<button id="symbol-${x}" data-symbol="${x}" aria-pressed="${x===sym}">${x}</button>`).join('');
+    const curve=(stats.equityCurve||[]).filter(p=>Number.isFinite(p.t)&&Number.isFinite(p.cum)).map(p=>({t:p.t,v:p.cum}));
+    const positions=rows=>!rows?'未取得':rows.length?`${rows.length} 筆持倉`:'無持倉';
+    const vest=v?.mainTokenExpired?'授權過期，僅有快取':v?.state==='error'?'讀取失敗':positions(v?.positions);
+    return [`<section class="hero"><div class="hero-top"><h2>市場報價</h2><div class="seg">${tabs}</div></div>
+      <div class="figure" id="px-${sym}">—</div><div class="caption">${sym} · 15 分鐘 K 線 <span id="chg-${sym}"></span></div>
+      <div class="chart-area"><canvas class="chart" id="cv-${sym}" aria-label="${sym} 走勢"></canvas></div></section>`,
+      `<aside class="feature" style="--curve:${stats.net<0?'var(--neg)':'var(--mint)'}"><div class="feature-top"><h2>Hyperliquid</h2><button class="link" data-perf>績效明細 ↗</button></div>
+      <div class="figure">${sgn(stats.net)}</div><div class="caption">累計淨損益 · 美元</div>${curve.length>1?historyGraph(curve,'美元'):empty('尚無損益曲線')}</aside>`,
+      strip('帳戶','持倉與現貨',tile('Vest',vest)+tile('Hyperliquid',positions(h?.positions))+tile('Solana',usd(s.solana?.totalUsd)))];
+  }
+
   function viewTrading(d) {
     const s = d?.data || d || {};
     const h = s.hyper || {};
@@ -615,13 +915,8 @@ th.sorted{color:var(--text)}
       : empty("尚無排行榜資料");
 
     // 關注幣種（圖表）：持倉幣優先（Vest → HL），其次 BTC/ETH；鎖定時維持現有清單不被自動改寫
-    const autoSyms = [];
-    const addAuto = (x) => { const y = symOf(x); if (y && !autoSyms.includes(y)) autoSyms.push(y); };
-    ((vest && vest.positions) || []).forEach((p) => addAuto(p.symbol));
-    pos.forEach((p) => addAuto(p.coin));
-    if (!state.chartLock || !(state.chartSymbols || []).length) {
-      state.chartSymbols = [...autoSyms, "BTC", "ETH"].filter((v, i, arr) => v && arr.indexOf(v) === i).slice(0, 4);
-    }
+    if (!state.chartLock || !state.detailSymbols) state.detailSymbols = watchList(s).slice(0,4);
+    state.chartSymbols = state.detailSymbols;
     const chartSyms = state.chartSymbols || [];
     const px0 = (x) => (state.lastMid[x] !== undefined ? nf(state.lastMid[x], state.lastMid[x] < 1 ? 4 : 2) : "–");
     const chartPanel = `<div class="grid" style="margin-bottom:12px">${panel("走勢圖 · 15m", `<span class="seg" id="watchLock"><button data-lock="1" aria-pressed="${state.chartLock}">${state.chartLock ? "鎖定" : "自動"}</button></span>`, `<div class="chartgrid">${chartSyms.map((x) => `<div class="chartcard"><div class="chead"><span class="csym">${esc(x)}</span><span><span class="cprice mono" id="px-${esc(x)}">${px0(x)}</span> <span class="cchg" id="chg-${esc(x)}"></span></span></div><canvas class="chart" id="cv-${esc(x)}"></canvas></div>`).join("")}</div>`)}</div>`;
@@ -644,11 +939,135 @@ th.sorted{color:var(--text)}
   }
 
   // ---------- oc stats ----------
+  // 官網今日／累計與本機的週期篩選分開；API 的實付已包含快取計價。
+  function renderKeyRuo() {
+    const el = $('#keyRuo'), k = state.keyRuo;
+    el.hidden = state.tab !== 'oc' || !state.full;
+    if (el.hidden) { if (el.firstChild) el.replaceChildren(); return; }
+    const previous=k?.ok && taipeiDay(k.fetchedAt)!==taipeiDay(Date.now());
+    const rows = k?.rows || [], t = previous?{}:k?.today, a = k?.total;
+    const warning = [k?.stale ? '更新失敗，顯示上次資料' : k?.partial ? '部分金鑰未取得，僅合計成功項目' : k?.error,
+      ...rows.filter(r => r.error).map(r => `${r.label}：${r.error}`)].filter(Boolean).join(' · ');
+    const head = `<div class="ph"><h2>KeyRuo</h2><div class="meta"><span>${k?.fetchedAt ? `更新 ${when(k.fetchedAt)}` : ''}</span>${k?.ok ? `<button id="krToggle" aria-expanded="${!!state.krOpen}" aria-controls="krDetail">${state.krOpen ? '收合 ▴' : '用量明細 ▾'}</button>` : ''}</div></div>`;
+    const notice = warning ? `<div class="errnote">${esc(warning)}</div>` : '';
+    if (!k?.ok) { el.innerHTML = head + (notice || empty('正在讀取 KeyRuo 用量…')); return; }
+    const stat = (name, value, sub) => `<div><span>${name}</span><b>${value}</b><small>${sub}</small></div>`;
+    const labels = ['請求','Token','輸入','輸出','快取','實付','標準'];
+    const row = (name, v) => `<tr><td>${esc(name)}</td>${[nf(v.requests),nf(v.tokens),nf(v.input),nf(v.output),nf(v.cache),usd(v.actual,4),usd(v.standard,4)].map((n,i)=>`<td class="r mono" data-label="${labels[i]}">${n}</td>`).join('')}</tr>`;
+    const table = (title, content) => `<table><caption>${title}</caption><thead><tr><th>範圍</th>${labels.map(n=>`<th class="r">${n}</th>`).join('')}</tr></thead><tbody>${content}</tbody></table>`;
+    const perKey = rows.filter(r=>r.today && r.total).map(r=>row(`${r.label} · 今日`,previous?{}:r.today) + row(`${r.label} · 累計`,r.total)).join('');
+    const focused = document.activeElement?.id === 'krToggle';
+    const left = $('#krDetail')?.scrollLeft || 0;
+    el.innerHTML = head + notice + `<div class="kr-summary">
+      ${stat('可用餘額',usd(k.balance),`OpenCode · ${rows.length} 把金鑰`)}
+      ${stat('今日實付',usd(t.actual,4),`標準 ${usd(t.standard,4)}`)}
+      ${stat('今日 Token',big(t.tokens),`累計 ${big(a.tokens)}`)}
+      ${stat('今日請求',nf(t.requests),`累計 ${nf(a.requests)} 次`)}
+    </div>${rebateCard(k)}<div id="krDetail" class="pb" ${state.krOpen?'':'hidden'}>
+      ${table('用量合計 · 不受上方統計期間影響',row('今日',t)+row('累計',a))}
+      ${perKey ? table('依 OpenCode 金鑰分列',perKey) : ''}
+      <p>每分鐘 ${nf(k.rpm)} 次請求 · 平均回應 ${k.averageMs == null ? '—' : nf(k.averageMs/1000,2)+' 秒'} · API 回報 ${big(k.tpm)} TPM（與官網數值可能不同）</p>
+      <p>用量只計入已連接的金鑰；餘額為帳戶共用。此處與本機統計可能重疊，請勿相加。</p></div>`;
+    $('#krDetail').scrollLeft = left;
+    if (focused) $('#krToggle').focus({preventScroll:true});
+  }
+  $('#keyRuo').addEventListener('click', e => {
+    if (!e.target.closest('#krToggle')) return;
+    state.krOpen = !state.krOpen;
+    renderKeyRuo();
+  });
+  async function loadKeyRuo(manual) {
+    if (state.krPending || (!manual && Date.now() - (state.krAt || 0) < 60000 && taipeiDay(state.krAt)===taipeiDay(Date.now()))) return;
+    if (state.keyRuo?.ok && taipeiDay(state.keyRuo.fetchedAt)!==taipeiDay(Date.now())) state.full ? renderKeyRuo() : render();
+    state.krPending = true;
+    try {
+      const k = await fetchJson('/api/keyruo-usage' + (manual ? '?refresh=1' : ''), 19000);
+      state.keyRuo = k;
+      state.krAt = k.checkedAt || Date.now();
+    } catch {
+      state.keyRuo = { ...state.keyRuo, stale: !!state.keyRuo?.ok, error:'KeyRuo 更新失敗' };
+      state.krAt=Date.now();
+    } finally {
+      state.krPending = false;
+      if (state.tab === 'oc') state.full ? renderKeyRuo() : render();
+    }
+  }
+  const peakSize = n => n >= 1e9 ? (n / 1e9).toFixed(3) + "B" : big(n);
+  const cachedAt = (tr, i) => (tr.cacheRead?.[i] || 0) + (tr.cacheWrite?.[i] || 0);
+  const tokensAt = (tr, i, mode = "total") => (tr.input?.[i] || 0) + (tr.output?.[i] || 0) + (tr.reasoning?.[i] || 0) + (mode === "total" ? cachedAt(tr, i) : 0);
+  function usageChart(tr, compact=false) {
+    if (!tr?.dates?.length) return empty("等待每日統計…");
+    const mode = state.tokenMode || "total";
+    const points = tr.dates.map((date, i) => ({date, value:tokensAt(tr, i, mode), i}));
+    const top = compact && tr.peaks?.[mode]?.index != null ? [] : points.filter(p => p.value > 0).sort((a,b) => b.value - a.value).slice(0,3);
+    const peak = tr.peaks?.[mode]?.index ?? top[0]?.i ?? 0;
+    const max = points[peak].value;
+    const last = points.length - 1;
+    const x = i => last ? 100 * (last - i) / last : 50;
+    const y = v => max ? 100 - (v / max * 100) : 100;
+    const path = points.map(p => `${x(p.i).toFixed(3)},${y(p.value).toFixed(3)}`).join(" ");
+    const ticks = (max ? [0, 0.5, 1] : [0]).map(f => `<div class="tick" style="bottom:${100*f}%"><span>${big(max*f)}</span></div>`).join("");
+    const labels = [...new Set([last, Math.floor(last/2), 0])].map(i => `<span>${esc(tr.dates[i].slice(5).replace("-","/"))}</span>`).join("");
+    const ranks = top.map(({i,date,value}, rank) => `<button class="rank" id="rank${rank}" data-index="${i}" style="--ratio:${value/max}"><small>0${rank+1}</small>${esc(date)}<b>${peakSize(value)}</b></button>`).join("");
+    return `<section class="${compact?'hero':'panel'} usage" data-mode="${mode}">
+      <div class="ph"><h2>每日 Token</h2><div class="seg" role="group" aria-label="快取計算方式"><button id="withCache" data-mode="total" aria-pressed="${mode==='total'}">含快取</button><button id="noCache" data-mode="uncached" aria-pressed="${mode==='uncached'}">不含快取</button></div></div>
+      <div class="usage-main"><div class="series"><div class="readout"><strong></strong><time></time><span></span></div>
+        <div id="plot" class="plot" role="slider" tabindex="0" aria-label="每日用量，左右鍵選擇日期" aria-valuemin="0" aria-valuemax="${last}" data-peak="${peak}">${ticks}
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="wash" x2="0" y2="1"><stop stop-color="var(--line)" stop-opacity=".32"/><stop offset="1" stop-color="var(--line)" stop-opacity=".015"/></linearGradient></defs>
+          ${last ? `<polygon fill="url(#wash)" points="100,100 ${path} 0,100"/><polyline points="${path}" fill="none" stroke="var(--line)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>` : `<rect x="46" y="${y(max)}" width="8" height="${100-y(max)}" fill="var(--line)" opacity=".45"/>`}</svg>
+          <div class="guide"><i></i></div></div><div class="axis">${labels}</div></div>
+        ${compact?'':`<aside class="leaders"><h3>單日峰值 <small>${points.length} 天 · 含跨日分攤</small></h3>${ranks || empty("這段期間沒有用量")}</aside>`}
+      </div></section>`;
+  }
+
+  // 移動游標只更新讀值、指示線與選取狀態，保留整張圖及鍵盤焦點。
+  function bindUsage(tr) {
+    const plot = $("#plot");
+    if (!plot) return;
+    const mode = $(".usage").dataset.mode;
+    const peak = Number(plot.dataset.peak), last = tr.dates.length - 1;
+    const max = tokensAt(tr, peak, mode);
+    const ranks = document.querySelectorAll(".rank");
+    let current = -1;
+    function show(index) {
+      const i = Math.max(0, Math.min(last, index));
+      if (i === current) return;
+      current = i;
+      const value = tokensAt(tr, i, mode), total = tokensAt(tr, i);
+      const share = total ? pct(cachedAt(tr, i) / total * 100, 2) : "—";
+      $(".readout strong").textContent = peakSize(value);
+      $(".readout time").textContent = tr.dates[i];
+      $(".readout span").textContent = state.full ? `${nf(value)} Token · 當日快取佔比 ${share}` : i===peak && max ? '期間峰值' : i===0 ? '最新一天' : '';
+      $(".guide").style.left = (last ? 100*(last-i)/last : 50) + "%";
+      $(".guide i").style.top = (max ? 100-100*value/max : 100) + "%";
+      plot.setAttribute("aria-valuenow", last-i);
+      plot.setAttribute("aria-valuetext", `${tr.dates[i]}，${nf(value)} tokens`);
+      ranks.forEach(b => b.setAttribute("aria-pressed", Number(b.dataset.index) === i));
+    }
+    const select = i => { show(i); state.selectedDay = tr.dates[current]; };
+    const reset = () => { const i = tr.dates.indexOf(state.selectedDay); show(i < 0 ? peak : i); };
+    const at = e => { const r = plot.getBoundingClientRect(); return last - Math.round(last * (e.clientX-r.left) / r.width); };
+    plot.onpointermove = e => { if (e.pointerType === "mouse") show(at(e)); };
+    plot.onpointerleave = reset;
+    plot.onclick = e => select(at(e));
+    plot.onkeydown = e => {
+      const keys = {ArrowLeft:current+1, ArrowRight:current-1, Home:last, End:0, Escape:peak};
+      if (Object.hasOwn(keys,e.key)) { e.preventDefault(); select(keys[e.key]); }
+    };
+    ranks.forEach(b => b.onclick = () => select(Number(b.dataset.index)));
+    reset();
+  }
+
   function viewOC(d) {
     const wrap = d || {};
     const s = wrap.data || wrap;
     const ov = s.overview || {};
-    const c = s.cost || {};
+    const c = { ...s.cost };
+    const report = state.reportDays === wrap.days && state.report?.generatedAt === wrap.trend?.generatedAt ? state.report : null;
+    const pricing = report?.stats?.cost;
+    if (pricing) for (const key of ["marketTotal","savedTotal","unpricedTokens","unpricedRows","priceAsOf","proxyShare"]) {
+      if (pricing[key] != null) c[key] = pricing[key];
+    }
     const tools = s.tools || [];
     const models = s.models || [];
     const days = wrap.days || state.ocDays;
@@ -657,12 +1076,12 @@ th.sorted{color:var(--text)}
 
     const totalAll = (c.input || 0) + (c.output || 0) + (c.reasoning || 0) + (c.cacheRead || 0) + (c.cacheWrite || 0);
     const kp = [
-      kpi("Sessions", nf(ov.sessions), `${nf(ov.days)} 活躍天`),
-      kpi("Messages", big(ov.messages)),
+      kpi("總 Token", big(totalAll), `不含快取 ${big((c.input||0)+(c.output||0)+(c.reasoning||0))}`),
+      kpi("快取佔比", totalAll ? pct(((c.cacheRead||0)+(c.cacheWrite||0))/totalAll*100,2) : "—", `讀取 ${big(c.cacheRead)}`),
+      kpi("工作階段", nf(ov.sessions), `${nf(ov.days)} 活躍天`),
+      kpi("訊息", big(ov.messages), `輸出 ${big(c.output)}`),
       kpi("總花費", usd(c.total, 2), `日均 ${usd(c.avgDay, 2)}`),
-      kpi("省下 (估算)", c.savedTotal != null ? usd(c.savedTotal, 0) : "—", c.marketTotal ? `市價 ${usd(c.marketTotal, 0)} · ${pct((c.savedTotal / c.marketTotal) * 100, 0)}` : "", "up"),
-      kpi("總 Token", big(totalAll), c.unpricedTokens > 0 ? `含 ${big(c.unpricedTokens)} 未計價${c.unpricedRows > 0 ? ` · ${nf(c.unpricedRows)} 模型` : ""}` : `Input ${big(c.input)}`),
-      kpi("Cache 命中", big(c.cacheRead), c.cacheRead + c.input > 0 ? `佔 ${pct((c.cacheRead / (c.cacheRead + c.input)) * 100, 0)}` : "—", ""),
+      kpi("估計省下", c.savedTotal != null ? usd(c.savedTotal, 2) : "—", c.unpricedRows ? `${nf(c.unpricedRows)} 個模型未計價` : c.marketTotal ? `市價 ${usd(c.marketTotal)}` : "等待計價", "pos"),
     ].join("");
 
     // 每日趨勢（移植舊 oc-stats Web 的四圖：Sessions / Input / Cache 讀 / 花費，最新在前 → 反轉成時間序）
@@ -672,7 +1091,6 @@ th.sorted{color:var(--text)}
       const rawLabels = [...(tr.dates || tr.labels || [])].reverse();
       const labels = rawLabels.map((s) => (typeof s === "string" && /^\d{4}-\d{2}-\d{2}/.test(s) ? `${s.slice(5, 7)}/${s.slice(8, 10)}` : s));
       const rev = (a) => [...(a || [])].reverse();
-      const tipAt = (i) => `${labels[i] || ""} · ${nf(rev(tr.sessions)[i] || 0)} sessions · In ${big(rev(tr.input)[i] || 0)} / Out ${big(rev(tr.output)[i] || 0)} · 推理 ${big(rev(tr.reasoning)[i] || 0)} · Cache ${big(rev(tr.cacheRead)[i] || 0)} · ${usd(rev(tr.cost)[i] || 0, 3)}`;
       const mini = (arr, fmt, bg) => {
         // 天數太多（如 all=357 天）時每根柱子會被 3px 間距壓成 0 寬而整片空白，
         // 故超過 48 天先分桶彙總（每桶加總，桶寬 = ceil(n/48)），軸標籤顯示桶的起迄日。
@@ -693,11 +1111,11 @@ th.sorted{color:var(--text)}
           return !a ? b || "" : a === b ? a : `${a}–${b}`;
         };
         const m = Math.max(0, ...vals);
-        const showVal = vals.length <= 14;
+        const showVal = vals.length <= 7;
         // 單日（1d）時只有一根柱子：不能 flex:1 撐滿整個面板，否則會變成一大塊色塊
         const single = vals.length === 1;
-        const bars = vals.map((v, i) => `<div style="flex:${single ? "0 0 48px" : "1"};display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;min-width:0" title="${esc(`${labAt(i)}${bucket > 1 ? `（${bucket} 天合計）` : ""} · ${fmt(v)}`)}">
-          <div class="mono" style="font-size:9px;color:var(--dim)">${showVal && v ? fmt(v) : ""}</div>
+        const bars = vals.map((v, i) => `<div style="flex:${single ? "0 0 48px" : "1"};display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;min-width:0" title="${esc(`${labAt(i)}${bucket > 1 ? `（${Math.min(bucket,raw.length-i*bucket)} 天合計）` : ""} · ${fmt(v)}`)}">
+          <div class="mono bar-label" style="font-size:9px;color:var(--dim)">${showVal && v ? fmt(v) : ""}</div>
           <div style="width:100%;height:${m > 0 ? Math.max(2, Math.round((v / m) * 64)) : 2}px;background:${bg};border-radius:2px 2px 0 0"></div>
         </div>`).join("");
         const last = vals.length - 1;
@@ -705,28 +1123,28 @@ th.sorted{color:var(--text)}
         const foot = vals.length > 1
           ? `<div style="display:flex;justify-content:space-between;margin-top:4px"><span class="mono" style="font-size:9.5px;color:var(--faint)">${esc(labAt(0))}</span><span class="mono" style="font-size:9.5px;color:var(--faint)">${esc(labAt(mid))}</span><span class="mono" style="font-size:9.5px;color:var(--faint)">${esc(labAt(last))}</span></div>`
           : single ? `<div style="display:flex;margin-top:4px"><span class="mono" style="font-size:9.5px;color:var(--faint)">${esc(labAt(0))}</span></div>` : "";
-        return `<div><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px"><span style="font-size:11px;color:var(--muted)">max${bucket > 1 ? ` · 每柱 ${bucket} 天合計` : ""}</span><span class="num" style="font-size:12px">${fmt(m)}</span></div><div style="display:flex;align-items:stretch;gap:${bucket > 1 ? 1 : 3}px;height:80px;border-bottom:1px solid var(--border-soft);padding-bottom:6px">${bars}</div>${foot}</div>`;
+        return `<div><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px"><span style="font-size:11px;color:var(--muted)">最高${bucket > 1 ? ` · 每 ${bucket} 天合計` : ""}</span><span class="num" style="font-size:12px">${fmt(m)}</span></div><div style="display:flex;align-items:stretch;gap:${bucket > 1 ? 1 : 3}px;height:80px;border-bottom:1px solid var(--border-soft);padding-bottom:6px">${bars}</div>${foot}</div>`;
       };
       const sub = (name, body) => `<div><div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">${name}</div>${body}</div>`;
-      return `<div style="padding:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px">`
-        + sub("Sessions", mini(tr.sessions, (v) => nf(v), "linear-gradient(180deg,var(--oc),rgba(56,189,248,.2))"))
-        + sub("Input", mini(tr.input, (v) => big(v), "linear-gradient(180deg,#c084fc,rgba(192,132,252,.2))"))
-        + sub("Cache 讀", mini(tr.cacheRead, (v) => big(v), "linear-gradient(180deg,#4ade80,rgba(74,222,128,.18))"))
-        + sub("Reasoning", mini(tr.reasoning, (v) => big(v), "linear-gradient(180deg,#f472b6,rgba(244,114,182,.18))"))
+      return `<div class="metric-grid">`
+        + sub("工作階段", mini(tr.sessions, (v) => nf(v), "linear-gradient(180deg,var(--oc),rgba(56,189,248,.2))"))
+        + sub("輸入", mini(tr.input, (v) => big(v), "linear-gradient(180deg,#c084fc,rgba(192,132,252,.2))"))
+        + sub("快取讀取", mini(tr.cacheRead, (v) => big(v), "linear-gradient(180deg,#4ade80,rgba(74,222,128,.18))"))
+        + sub("推理", mini(tr.reasoning, (v) => big(v), "linear-gradient(180deg,#f472b6,rgba(244,114,182,.18))"))
         + sub("花費", mini(tr.cost, (v) => usd(v, 4), "linear-gradient(180deg,#fbbf24,rgba(251,191,36,.18))"))
         + `</div>`;
     })();
 
     // 活躍熱圖（近 90 天日曆，移植自舊 oc-stats Web）：週一為列首，格子濃淡 = 當日 sessions
     const heatHtml = (() => {
-      const tr90 = (state.data90 && state.data90.trend) || tr;
+      const tr90 = tr;
       if (!tr90 || !(tr90.dates || []).length) return "";
       const byDate = {};
       const sessByDate = {};
-      (tr90.dates || []).forEach((dt, i) => { byDate[dt] = ((tr90.input || [])[i] || 0) + ((tr90.cacheRead || [])[i] || 0); sessByDate[dt] = (tr90.sessions || [])[i] || 0; });
+      tr90.dates.forEach((dt, i) => { byDate[dt] = tokensAt(tr90,i); sessByDate[dt] = tr90.sessions?.[i] || 0; });
       const heatDays = days === -1 ? 90 : Math.max(1, days || 7);
       const dates = [...tr90.dates].slice(0, heatDays).reverse();
-      const max = Math.max(1, ...dates.map((dt) => byDate[dt] || 0));
+      const max = Math.max(0, ...dates.map((dt) => byDate[dt] || 0));
       const lvl = (v) => (v <= 0 ? 0 : v / max <= 0.2 ? 1 : v / max <= 0.45 ? 2 : v / max <= 0.7 ? 3 : 4);
       const BG = ["rgba(56,189,248,.06)", "rgba(56,189,248,.28)", "rgba(56,189,248,.5)", "rgba(56,189,248,.75)", "#38bdf8"];
       const dow = (dt) => (new Date(dt + "T00:00:00").getDay() + 6) % 7;
@@ -784,7 +1202,7 @@ th.sorted{color:var(--text)}
       <td class="r mono muted">${m.speed != null ? m.speed.toFixed(1) : "—"}</td>
     </tr>`;
     }).join("");
-    const mth = (label, key) => `<th class="r sortable${(state.sortKey || "cost") === key ? " sorted" : ""}" data-sort="${key}">${label}${(state.sortKey || "cost") === key ? ((state.sortDir || -1) < 0 ? " ▾" : " ▴") : ""}</th>`;
+    const mth = (label, key) => `<th class="r sortable${state.sortKey === key ? " sorted" : ""}" aria-sort="${state.sortKey === key ? state.sortDir < 0 ? 'descending' : 'ascending' : 'none'}"><button id="sort-${key}" data-sort="${key}">${label}${state.sortKey === key ? (state.sortDir < 0 ? " ▾" : " ▴") : ""}</button></th>`;
     const modelTable = models.length ? `<table><thead><tr><th>模型</th>${mth("訊息", "messages")}${mth("Input", "input")}${mth("Output", "output")}${mth("Reasoning", "reasoning")}${mth("Cache 讀", "cacheRead")}${mth("Cache 寫", "cacheWrite")}${mth("花費", "cost")}${mth("佔比", "share")}${mth("tok/s", "speed")}</tr></thead><tbody>${modelRows}</tbody></table>` : empty("無模型資料");
 
     const tokSegs = [["Input", c.input, "#38bdf8"], ["Output", c.output, "#c084fc"], ["Reasoning", c.reasoning, "#fbbf24"], ["Cache 讀", c.cacheRead, "#4ade80"], ["Cache 寫", c.cacheWrite, "#f87171"]].filter(([, v]) => v > 0);
@@ -807,7 +1225,7 @@ th.sorted{color:var(--text)}
     })();
 
     const reportHtml = (() => {
-      const rep = state.report && state.reportDays === days ? state.report : null;
+      const rep = report;
       if (!rep) return panel("報表明細 (Agents / 定價)", "", empty("報表產生中…（背景建置，稍後自動刷新）"));
       const kindOf = (row, name) => {
         if (row && row.kind) return row.kind;
@@ -870,7 +1288,7 @@ th.sorted{color:var(--text)}
       return `<div class="grid two" style="margin-bottom:12px">${agentPanel}${provPanel}</div><div class="grid" style="margin-bottom:12px">${sessPanel}</div><div class="grid" style="margin-bottom:12px">${rawPanel}</div>`;
     })();
 
-    return `<div class="kpis">${kp}</div>
+    return `<div class="kpis">${kp}</div>${usageChart(tr)}
       <div class="grid" style="margin-bottom:12px">${panel("每日趨勢", tr && tr.labels ? `${tr.labels.length} 天 · 最新 ${esc(tr.labels[0] || "")}` : "", trChart)}</div>
       <div class="grid" style="margin-bottom:12px">${heatHtml}</div>
       <div class="grid" style="margin-bottom:12px">${quotaHtml}</div>
@@ -883,6 +1301,25 @@ th.sorted{color:var(--text)}
   }
 
   // ---------- social ----------
+  function socialOverview(s) {
+    const w=s.watched||{}, t=s.threads||{}, days=w.daily14||[], latest=t.daily?.at(-1);
+    const selected=days.find(([day])=>day===state.socialDay)||days.at(-1);
+    const max=Math.max(1,...days.map(([,n])=>n));
+    const bars=days.map(([day,n])=>`<button id="day-${esc(day)}" data-day="${esc(day)}" aria-pressed="${day===selected[0]}" title="${esc(day)} · ${nf(n)} 筆" aria-label="${esc(day)}，${nf(n)} 筆"><i style="height:calc((100% - 30px) * ${n/max})"></i>${esc(day.slice(-2))}</button>`).join('');
+    const platforms=(w.platforms||[]).filter(p=>p.d7>0).sort((a,b)=>b.d7-a.d7);
+    const total=platforms.reduce((sum,p)=>sum+p.d7,0);
+    let offset=0;
+    const arcs=platforms.map((p,i)=>{
+      const size=100*p.d7/total, start=offset; offset+=size;
+      return `<circle cx="50" cy="50" r="42" pathLength="100" fill="none" stroke="${paint[i%paint.length]}" stroke-width="9" stroke-dasharray="${platforms.length===1?100:size-Math.min(.65,size*.2)} 100" stroke-dashoffset="${-start}"><title>${esc(p.platform)} · ${nf(p.d7)} 筆</title></circle>`;
+    }).join('');
+    const legend=platforms.map((p,i)=>`<span title="${nf(p.d7)} 筆"><i style="background:${paint[i%paint.length]}"></i>${esc(p.platform)}</span>`).join('');
+    return [`<section class="hero"><div class="hero-top"><h2>每日觀看紀錄</h2><span class="caption">近 14 天</span></div>
+      ${selected?`<div class="figure">${nf(selected[1])}<small>筆</small></div><div class="caption">${esc(selected[0])}</div><div class="day-bars">${bars}</div>`:empty('尚無觀看紀錄')}</section>`,
+      `<aside class="feature"><div class="feature-top"><h2>平台分布</h2><button class="link" data-more>觀看明細 ↗</button></div>
+      ${total?`<div class="ring"><svg viewBox="0 0 100 100"><g transform="rotate(-90 50 50)">${arcs}</g></svg><div><b>${nf(total)}</b><span class="caption">近 7 天</span></div></div><div class="legend">${legend}</div>`:empty('近 7 天尚無紀錄')}</aside>`,
+      strip('Threads',latest?esc(latest[0]):'尚無統計',tile('追蹤者',nf(t.totals?.followers_count))+tile('單日瀏覽',nf(latest?.[1])))];
+  }
   function viewSocial(d) {
     const s = (d && d.data) || d || {};
     const t = s.threads || {};
@@ -914,13 +1351,14 @@ th.sorted{color:var(--text)}
     }).join("");
 
     return `<div class="kpis">${kpis}</div>
-      ${panel("近 14 天觀看", "Chrome 歷史紀錄（每 10 分鐘同步）", `<div style="display:flex;align-items:stretch;gap:3px;height:110px;border-bottom:1px solid var(--border-soft);padding-bottom:6px">${bars}</div>`)}
+      ${panel("近 14 天觀看", "Chrome 歷史紀錄（每 10 分鐘同步）", days.length ? `<div class="social-bars">${bars}</div>` : empty("尚無觀看紀錄"))}
       ${panel("平台統計", `${platforms.length} 個平台 · 累計 ${nf(w.total)}`, platforms.length ? `<table><thead><tr><th>平台</th><th class="r">今日</th><th class="r">7 日</th><th class="r">30 日</th><th class="r">總計</th></tr></thead><tbody>${prow}</tbody></table>` : empty("尚無觀看紀錄"))}
       ${panel("最近看過", `${(w.recent || []).length} 筆`, recentRows ? `<table><thead><tr><th>時間</th><th>平台</th><th>類型</th><th>標題</th></tr></thead><tbody>${recentRows}</tbody></table>` : empty("尚無資料"))}
       ${panel("Threads 貼文", t.account ? "@" + esc(t.account.username) : "", postRows ? `<table><thead><tr><th>日期</th><th>內容</th><th class="r">瀏覽</th><th class="r">讚</th><th class="r">回覆</th><th class="r">轉發</th><th class="r">分享</th></tr></thead><tbody>${postRows}</tbody></table>` : empty("尚無貼文資料"))}`;
   }
 
   const VIEWS = { mining: viewMining, trading: viewTrading, oc: viewOC, social: viewSocial };
+  const OVERVIEWS = { mining: miningOverview, trading: tradingOverview, oc: ocOverview, social: socialOverview };
 
   // ---------- data ----------
   // fetch 加逾時：伺服器或子服務卡住時，逾時中止並走錯誤處理，
@@ -934,30 +1372,35 @@ th.sorted{color:var(--text)}
     } finally { clearTimeout(t); }
   }
 
-  let reportInflight = false;
-  let reportQueued = null;
-  async function pollReport(pdays) {
+  let reportInflight = null;
+  const ocDetailsVisible=()=>state.full && state.tab==='oc' && !document.hidden;
+  function loadDetails(d) {
+    if (!ocDetailsVisible() || !d || d.days!==state.ocDays) return;
+    if (!state.quotaPending && (!state.quota || Date.now()-state.quotaAt>=60000)) {
+      state.quotaPending=true;
+      fetchJson('/api/openrouter-quota').then(q=>{
+        state.quota=q; state.quotaAt=Date.now(); if(ocDetailsVisible()) render();
+      }).catch(()=>{}).finally(()=>{state.quotaPending=false});
+    }
+    pollReport(d.days,d.trend?.generatedAt);
+  }
+  async function pollReport(pdays, generatedAt) {
     // report 冷啟動需背景建置：ready=false 時退避重試（1s 起 ×1.5，上限 15s），ready 後快取並重繪。
-    // 切換週期時若已有請求在跑，只記下最新想要的 pdays，跑完自動接續抓新週期，不丟請求。
-    if (state.report && state.reportDays === pdays) return;
-    if (reportInflight) { reportQueued = pdays; return; }
-    reportInflight = true;
-    let cur = pdays;
+    if (state.reportDays === pdays && state.report?.generatedAt === generatedAt && Date.now() - state.reportAt < 60000) return;
+    if (reportInflight?.days === pdays) return;
+    const job = reportInflight = {days:pdays};
     try {
-      for (;;) {
-        let delay = 1000;
-        let done = false;
-        for (let i = 0; i < 10; i++) {
-          const j = await fetchJson("/api/report?days=" + cur);
-          if (j && j.ready && j.report) { state.report = j.report; state.reportDays = cur; done = true; break; }
-          await new Promise((r) => setTimeout(r, delay));
-          delay = Math.min(15000, delay * 1.5);
+      for (let i = 0; i < 10 && reportInflight === job && ocDetailsVisible() && state.ocDays === pdays; i++) {
+        const j = await fetchJson("/api/report?days=" + pdays);
+        if (reportInflight !== job || state.ocDays !== pdays) return;
+        if (j?.ready && j.report) {
+          state.report = j.report; state.reportDays = pdays; state.reportAt = Date.now();
+          if (ocDetailsVisible()) render();
+          return;
         }
-        if (reportQueued != null && reportQueued !== cur) { cur = reportQueued; reportQueued = null; continue; }
-        break;
+        await new Promise(r => setTimeout(r, Math.min(15000, 1000 * 1.5 ** i)));
       }
-    } catch { /* 下次切頁再試 */ } finally { reportInflight = false; }
-    if (state.tab === "oc") render();
+    } catch { /* 下次更新再試 */ } finally { if (reportInflight === job) reportInflight = null; }
   }
 
   async function fetchTab(tab, ocDaysSnap) {
@@ -976,44 +1419,38 @@ th.sorted{color:var(--text)}
     const wantDays = ocDaysSnap ?? state.ocDays;
     const j = await fetchJson("/api/ocstats?days=" + wantDays);
     if (j && j.error) throw new Error(j.error);
-    // 活躍熱圖固定用 90 天，背景抓一次快取（伺服器端 trend 有快取，不重複掃描）
-    if (!state.data90 || Date.now() - (state.data90At || 0) > 60000) {
-      fetchJson("/api/ocstats?days=90").then((h) => { state.data90 = h; state.data90At = Date.now(); if (state.tab === "oc") render(); }).catch(() => {});
-    }
-    if (!state.quota || Date.now() - (state.quotaAt || 0) > 60000) {
-      fetchJson("/api/openrouter-quota").then((q) => { state.quota = q; state.quotaAt = Date.now(); if (state.tab === "oc") render(); }).catch(() => {});
-    }
-    pollReport(wantDays);
     return j;
   }
 
   async function load(tab = state.tab, { silent = false } = {}) {
+    if (tab === 'oc') loadKeyRuo(false);
     // 每個分頁各自追蹤請求，互不阻塞：切到別頁不會再把請求丟掉。
     // 同分頁連續切換（如快速點 1d→7d→30d）以最新請求為主：每次呼叫遞增序號，
     // 舊請求回來時若序號已過期就丟棄，並在收尾時補跑被排隊的最新狀態，避免第二下被丟掉像「卡住」。
     state.inflight = state.inflight || {};
     state.reqSeq = state.reqSeq || {};
     state.queued = state.queued || {};
+    if (silent && state.inflight[tab]) return;
     const seq = (state.reqSeq[tab] = (state.reqSeq[tab] || 0) + 1);
     if (state.inflight[tab]) { state.queued[tab] = { silent }; return; }
     state.inflight[tab] = true;
-    state.loading = true;
     if (!silent) $("#refresh").classList.add("spin");
-    if (tab === state.tab) { state.error = null; render(); }
+    if (tab === state.tab) { state.error = null; renderStatus(); }
     const ocSnap = tab === "oc" ? state.ocDays : undefined;
     try {
       const j = await fetchTab(tab, ocSnap);
       if (seq !== state.reqSeq[tab]) return; // 已被更新的切換取代，丟棄舊資料
       if (tab === "oc" && j && typeof j === "object") j.days = ocSnap;
       state.data[tab] = j;
-      if (tab === state.tab) { state.updated = Date.now(); state.error = null; }
+      if (tab==='oc') loadDetails(j);
+      state.updated[tab] = Date.now();
+      if (tab === state.tab) state.error = null;
     } catch (e) {
       if (seq === state.reqSeq[tab] && tab === state.tab) state.error = e.message || String(e);
     } finally {
       if (seq === state.reqSeq[tab]) {
         state.inflight[tab] = false;
-        state.loading = Object.keys(state.inflight).some((k) => state.inflight[k]);
-        if (!state.loading) $("#refresh").classList.remove("spin");
+        if (!state.inflight[state.tab]) $("#refresh").classList.remove("spin");
         if (tab === state.tab) render();
       }
       if (state.queued[tab]) {
@@ -1026,59 +1463,92 @@ th.sorted{color:var(--text)}
   }
 
   // ---------- render ----------
+  function renderStatus() {
+    const data = state.data[state.tab];
+    const busy = state.inflight?.[state.tab] || data?.loading && !data?.ok;
+    const stamp = state.tab === 'oc' ? (data?.days === state.ocDays && (data?.trend?.generatedAt || data?.generatedAt)) : state.updated[state.tab];
+    $("#updated").textContent = stamp ? (state.tab==='oc'?'本機統計 ':'資料 ') + when(stamp) : "等待中";
+    $(".status").dataset.state = state.error ? 'error' : busy ? 'busy' : 'ready';
+    $("#liveText").textContent = state.error ? "更新失敗" : busy ? "更新中" : "已連線";
+    $("#view").setAttribute("aria-busy", String(!!busy));
+  }
   function render() {
     const meta = META[state.tab];
+    document.body.classList.toggle('full',state.full);
+    if ($('#keyRuo').hidden === (state.tab === 'oc' && state.full)) renderKeyRuo();
+    const toggle=$('#detailSwitch');
+    toggle.setAttribute('aria-pressed',String(state.full));
+    $('span',toggle).textContent=state.full?'返回總覽':'查看明細';
+    const focus = document.activeElement?.id;
+    const view = $("#view");
+    const same = view.dataset.tab === state.tab && view.dataset.full===String(state.full) && (state.tab !== "oc" || +view.dataset.days === state.ocDays);
     document.documentElement.style.setProperty("--accent", meta.accent);
     $("#title").textContent = meta.title;
     $("#subtitle").textContent = meta.sub;
-    $("#updated").textContent = state.updated ? "更新 " + clock(state.updated) : "等待中";
-    $("#liveText").textContent = state.loading ? "sync" : "live";
+    document.title = `${meta.title} · minmon`;
+    renderStatus();
 
     // head chips
     const chips = [];
     if (state.tab === "oc") {
-      chips.push(`<div class="seg" id="daysSeg">${[1, 7, 30].map((n) => `<button data-days="${n}" aria-pressed="${state.ocDays === n}">${n}d</button>`).join("")}<button data-days="-1" aria-pressed="${state.ocDays === -1}">all</button></div>`);
+      chips.push(`<div class="seg" id="daysSeg" role="group" aria-label="統計期間">${[1,7,30,90,-1].map(n => `<button id="days${n}" data-days="${n}" aria-pressed="${state.ocDays===n}">${n===-1?'全部':n===1?'今天':n+' 天'}</button>`).join("")}</div>`);
     }
     if (state.tab === "mining") {
       const s = state.data.mining?.data || state.data.mining;
       if (s?.hasCreds != null) chips.push(`<span class="chip ${s.hasCreds ? "on" : "off"}">${s.hasCreds ? "unMineable 已連線" : "unMineable 未設定"}</span>`);
     }
-    if (state.tab === "trading" && state.rotateSec > 0) {
+    if (state.tab === "trading" && state.full && state.rotateSec > 0) {
       chips.push(`<div class="seg" id="pageSeg"><button data-page="market" aria-pressed="${state.tpage === "market"}">市場</button><button data-page="perf" aria-pressed="${state.tpage === "perf"}">績效</button></div>`);
       chips.push(`<span class="chip" style="position:relative;overflow:hidden">輪播 ${state.rotateSec}s<i id="rotBar" style="position:absolute;left:0;bottom:0;height:2px;width:0;background:var(--trade)"></i></span>`);
     }
-    $("#headChips").innerHTML = chips.join("");
+    const controls=chips.join('');
+    if (controls!==state.controls) $('#headChips').innerHTML=state.controls=controls;
 
-    document.querySelectorAll(".tab").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === state.tab)));
+    document.querySelectorAll(".tab").forEach(t => { t.setAttribute("aria-selected", String(t.dataset.tab === state.tab)); t.tabIndex = t.dataset.tab === state.tab ? 0 : -1; });
     $("#error").innerHTML = state.error ? `<div class="err">⚠ ${esc(state.error)}</div>` : "";
 
-    const d = state.data[state.tab];
-    $("#view").innerHTML = d ? VIEWS[state.tab](d) : `<div class="panel"><div class="empty">載入中…</div></div>`;
+    const snap = state.data[state.tab];
+    const d = state.tab === "oc" && snap?.days !== state.ocDays ? null : snap;
+    view.dataset.tab = state.tab; view.dataset.days = state.ocDays; view.dataset.full=state.full;
+    const summary=!state.full && (d || state.tab==='oc');
+    view.classList.toggle('overview',!!summary);
+    const parts=summary ? OVERVIEWS[state.tab](state.tab==='oc'?d||{}:d.data||d)
+      : [d ? VIEWS[state.tab](d) : empty(state.error ? '暫無資料，按 R 重試' : '載入中…')];
+    const previous=same?state.parts:[];
+    const changed=parts.map((html,i)=>previous[i]!==html);
+    if (!changed.some(Boolean)) return;
+    const scrolls = same && state.full ? [...view.querySelectorAll('.pb,.tpage,pre')].map(el => [el.scrollLeft,el.scrollTop]) : [];
+    const expanded = same && $("details[open]",view);
+    if (summary && previous.length===parts.length) {
+      parts.forEach((html,i)=>{if(changed[i]) view.children[i].outerHTML=html});
+    } else view.innerHTML = parts.join('');
+    state.parts=parts;
+    if (state.tab === "oc" && d && changed[0]) bindUsage(d.trend);
+    if (expanded && $("details",view)) $("details",view).open = true;
+    if (focus) document.getElementById(focus)?.focus({preventScroll:true});
     // 直播版面/輪播套用 + 即時報價層（5 秒）與 K 線（15 秒）：JSON 只負責結構與決策欄位，
     // 價格/浮動損益/圖表標頭由即時層更新，兩層不寫同一欄位（參考 hl-status 的分層）。
-    applyTradingPage();
-    if (state.tab === "trading" && d) {
-      ensureRotation();
-      pollMids();
-    }
+    if (!same || changed[0]) applyTradingPage();
+    if (scrolls.length) view.querySelectorAll('.pb,.tpage,pre').forEach((el,i) => { if (scrolls[i]) el.scrollTo(...scrolls[i]); });
+    if (state.tab === "trading" && d && changed[0]) { updateQuotes(); pollMids(); }
 
-    const seg = $("#daysSeg");
-    if (seg) seg.addEventListener("click", (e) => {
-      const b = e.target.closest("button[data-days]"); if (!b) return;
-      state.ocDays = parseInt(b.dataset.days, 10); load("oc");
-    });
   }
 
   // ---------- 即時層 / 圖表 / 輪播 ----------
   function applyTradingPage() {
-    const live = state.tab === "trading" && state.rotateSec > 0;
+    const live = state.tab === "trading" && state.full && state.rotateSec > 0;
+    if (live && !document.hidden) ensureRotation();
+    else {
+      clearInterval(state.rotTimer); clearInterval(state.rotBarTimer);
+      state.rotTimer=state.rotBarTimer=null;
+    }
     document.body.classList.toggle("live", live);
     if (live) document.body.dataset.tpage = state.tpage; else delete document.body.dataset.tpage;
     document.querySelectorAll("#pageSeg button[data-page]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.page === state.tpage)));
     // 切回市場頁時重畫 K 線（隱藏頁的 canvas 寬度為 0，畫不出來）。
     // 直接呼叫不用 requestAnimationFrame：讀 clientWidth 會即時完成版面計算，
     // 且在無頭/虛擬時間環境下 rAF 不一定在下次 dump 前執行（實測會隨機漏畫）。
-    if (state.tab === "trading" && (!live || state.tpage === "market")) (state.chartSymbols || []).forEach(drawChart);
+    if (marketVisible()) state.chartSymbols.forEach(drawChart);
   }
 
   function ensureRotation() {
@@ -1106,21 +1576,30 @@ th.sorted{color:var(--text)}
     return s[Math.floor(s.length / 2)];
   }
 
+  const marketVisible=()=>!document.hidden && state.tab==='trading' && (!state.full || !state.rotateSec || state.tpage==='market');
+  function updateQuotes() {
+    for(const sym of state.chartSymbols){
+      const el=document.getElementById('px-'+sym), med=state.lastMid[sym];
+      if(el && med!=null) el.textContent=nf(med,med<1?4:2);
+    }
+    if(state.full) applyVestLive();
+  }
   async function pollMids() {
-    if (state.tab !== "trading" || document.hidden) return;
+    if (!marketVisible() || state.midsPending || Date.now()-(state.midsAt||0)<4500) return;
+    state.midsPending=true;
+    state.midsAt=Date.now();
     try {
       const m = await fetchJson("/api/mids");
       if (!m || m.error) return;
-      for (const sym of state.chartSymbols || []) {
+      const snap=state.data.trading?.data||{};
+      for (const sym of new Set([...state.chartSymbols,...watchList(snap)])) {
         const raw = midLookup(m, sym);
         if (raw === undefined) continue;
-        const med = medianPush(sym, raw);
-        state.lastMid[sym] = med;
-        const pxEl = document.getElementById("px-" + sym);
-        if (pxEl) pxEl.textContent = nf(med, med < 1 ? 4 : 2);
+        state.lastMid[sym] = medianPush(sym, raw);
       }
-      applyVestLive();
+      if (marketVisible()) updateQuotes();
     } catch (_) { /* 報價失敗不影響既有畫面 */ }
+    finally { state.midsPending=false; }
   }
 
   function applyVestLive() {
@@ -1203,17 +1682,19 @@ th.sorted{color:var(--text)}
     g.fillStyle = "#06121f"; g.font = "bold 10px ui-monospace,monospace"; g.fillText(nf(lastC, lastC < 1 ? 4 : 1), padL + iw + 5, Y(lastC) + 2);
   }
 
-  function drawFlat(sym, cv) {
-    const px = state.lastMid[sym];
-    if (px === undefined || px === null || !isFinite(px)) return;
-    drawCandles(cv, [{ o: px, h: px, l: px, c: px }, { o: px, h: px, l: px, c: px }], sym);
-  }
-
+  const candles=new Map();
   function drawChart(sym) {
     const cv = document.getElementById("cv-" + sym);
-    if (!cv || !cv.clientWidth) return;
-    fetchJson(`/api/candles?coin=${encodeURIComponent(sym)}&interval=15m&t=${Date.now()}`).then((rows) => {
-      if (!Array.isArray(rows) || !rows.length) { drawFlat(sym, cv); return; }
+    if (!cv || !cv.clientWidth || !marketVisible()) return;
+    let entry=candles.get(sym);
+    if (!entry || Date.now()-entry.at>=15000) {
+      for(const [key,item] of candles) if(Date.now()-item.at>=15000) candles.delete(key);
+      entry={at:Date.now(),request:fetchJson(`/api/candles?coin=${encodeURIComponent(sym)}&interval=15m`,14000)};
+      candles.set(sym,entry);
+    }
+    entry.request.then((rows) => {
+      if (!cv.isConnected || !marketVisible()) return;
+      if (!Array.isArray(rows) || !rows.length) throw new Error('尚無走勢資料');
       drawCandles(cv, rows, sym);
       const last = rows[rows.length - 1], prev = rows[rows.length - 2];
       const lp = Number(last.c);
@@ -1221,20 +1702,60 @@ th.sorted{color:var(--text)}
       if (pxEl && state.lastMid[sym] === undefined) pxEl.textContent = nf(lp, lp < 1 ? 4 : 2);
       const chEl = document.getElementById("chg-" + sym);
       if (chEl && prev) { const ch = (lp / Number(prev.c) - 1) * 100; chEl.textContent = (ch >= 0 ? "+" : "") + ch.toFixed(2) + "%"; chEl.className = "cchg mono " + (ch >= 0 ? "up" : "down"); }
-    }).catch(() => drawFlat(sym, cv));
+    }).catch(() => {
+      if (candles.get(sym)===entry) candles.delete(sym);
+      if (!cv.isConnected) return;
+      const el=document.getElementById('chg-'+sym);
+      if(el) el.textContent='走勢暫時無法更新';
+    });
   }
 
   // ---------- wiring ----------
   function go(tab, { silent = false } = {}) {
-    if (!META[tab]) return;
+    if (!Object.hasOwn(META,tab)) return;
+    if (state.tab === tab) return;
+    window.scrollTo(0,0);
+    state.full=false; reportInflight=null;
+    state.error = null;
     state.tab = tab;
     sessionStorage.setItem("minmon.tab", tab);
     history.replaceState(null, "", "#" + tab);
     render();
-    load(tab, { silent });
+    if (!state.updated[tab] || Date.now()-state.updated[tab]>=10000 || (tab==='oc' && state.data.oc?.days!==state.ocDays)) load(tab, { silent });
+    else if (tab==='oc') loadKeyRuo(false);
+  }
+  function toggleDetails(source) {
+    state.full=!state.full;
+    if(source==='credit') state.krOpen=true;
+    if(state.tab==='trading') state.tpage=source==='perf'?'perf':'market';
+    if (!state.full) reportInflight=null;
+    render();
+    if (ocDetailsVisible()) loadDetails(state.data.oc);
+    window.scrollTo(0,0);
+    $('#detailSwitch').focus({preventScroll:true});
   }
   document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => go(b.dataset.tab)));
   document.addEventListener("click", (e) => {
+    const moreButton=e.target.closest('#detailSwitch,[data-more],[data-credit],[data-perf]');
+    if(moreButton) {toggleDetails(moreButton.hasAttribute('data-credit')?'credit':moreButton.hasAttribute('data-perf')?'perf':'');return;}
+    if(e.target.closest('#tiersToggle')) {state.tiersOpen=!state.tiersOpen;render();return;}
+    const option=e.target.closest('button[data-mine],button[data-symbol],button[data-day]');
+    if(option){
+      const {mine,symbol,day}=option.dataset;
+      if(mine) state.mineMode=mine;
+      if(symbol) state.symbol=symbol;
+      if(day) state.socialDay=day;
+      render();return;
+    }
+    const days = e.target.closest("button[data-days]");
+    if (days) {
+      if (state.ocDays === Number(days.dataset.days)) return;
+      state.ocDays = Number(days.dataset.days); state.selectedDay = null;
+      const url = new URL(location.href); url.searchParams.set('days',state.ocDays === -1 ? 'all' : state.ocDays);
+      history.replaceState(null,'',url); state.error = null; render(); load("oc"); return;
+    }
+    const mode = e.target.closest(".usage button[data-mode]");
+    if (mode) { state.tokenMode = mode.dataset.mode; state.selectedDay = null; render(); return; }
     const pg = e.target.closest && e.target.closest("#pageSeg button[data-page]");
     if (pg) { state.tpage = pg.dataset.page; state.rotAt = Date.now(); applyTradingPage(); return; }
     const lk = e.target.closest && e.target.closest("[data-lock]");
@@ -1246,30 +1767,52 @@ th.sorted{color:var(--text)}
     else { state.sortKey = k; state.sortDir = -1; }
     render();
   });
-  $("#refresh").addEventListener("click", () => load(state.tab));
+  function refreshCurrent() {
+    if (state.tab === 'oc') loadKeyRuo(true);
+    load(state.tab);
+  }
+  $("#refresh").addEventListener("click", refreshCurrent);
   document.addEventListener("keydown", (e) => {
-    if (e.target.matches("input,textarea")) return;
-    const order = ["mining", "trading", "oc"];
+    if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.target.matches("input,textarea,select,[contenteditable]")) return;
+    const order = Object.keys(META);
     const i = order.indexOf(state.tab);
-    if (e.key === "ArrowRight" || (e.key === "Tab" && !e.shiftKey)) { e.preventDefault(); go(order[(i + 1) % 3]); }
-    else if (e.key === "ArrowLeft" || (e.key === "Tab" && e.shiftKey)) { e.preventDefault(); go(order[(i + 2) % 3]); }
-    else if (e.key === "r" || e.key === "R") { load(state.tab); }
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft" || /^[1-4]$/.test(e.key)) {
+      e.preventDefault();
+      go(order[Number(e.key)-1] || order[(i + order.length + (e.key === 'ArrowRight' ? 1 : -1)) % order.length]);
+      $('.tab[aria-selected=true]').focus({preventScroll:true});
+    }
+    else if (!e.repeat && e.key.toLowerCase()==='d') toggleDetails();
+    else if (!e.repeat && e.key.toLowerCase()==='r') refreshCurrent();
   });
 
   // auto refresh（只更新目前分頁，不影響其他分頁的快取）
-  setInterval(() => { if (!document.hidden) load(state.tab, { silent: true }); }, 10000);
+  setInterval(() => {
+    if (document.hidden) return;
+    if (state.tab==='social' && !state.error && Date.now()-state.updated.social<60000) return;
+    load(state.tab, { silent: true });
+  }, 10000);
   // 即時報價層：5 秒更新圖表標頭價與 Vest 持倉浮動損益（JSON 結構由 10 秒輪詢提供，兩層不覆蓋同一欄位）
   setInterval(() => { if (!document.hidden) pollMids(); }, 5000);
   // K 線：15 秒重畫（只在市場頁可見時）
-  setInterval(() => { if (!document.hidden && state.tab === "trading" && (state.rotateSec === 0 || state.tpage === "market")) (state.chartSymbols || []).forEach(drawChart); }, 15000);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) load(state.tab, { silent: true }); });
+  const refreshCharts=()=>{if(marketVisible()) state.chartSymbols.forEach(drawChart)};
+  setInterval(refreshCharts,15000);
+  let resizing;
+  window.addEventListener('resize',()=>{
+    if(!marketVisible()) return;
+    clearTimeout(resizing); resizing=setTimeout(refreshCharts,120);
+  });
+  document.addEventListener('visibilitychange',()=>{
+    if (state.tab==='trading') applyTradingPage();
+    if(document.hidden) {reportInflight=null;return;}
+    load(state.tab,{silent:true}); pollMids();
+  });
 
   // boot: hash > sessionStorage > mining
-  const HASH = { "#mining": "mining", "#trading": "trading", "#oc": "oc" };
+  const HASH = Object.fromEntries(Object.keys(META).map(k => ['#'+k,k]));
   // ?days=all|1|7|30|90 可直接指定 OC 統計週期（深連結／截圖驗證用）
   try {
     const dv = new URLSearchParams(location.search).get("days");
-    if (dv !== null) state.ocDays = dv === "all" ? -1 : (parseInt(dv, 10) || 7);
+    if (dv !== null) state.ocDays = dv === "all" ? -1 : ([1,7,30,90,-1].includes(+dv) ? +dv : 7);
   } catch (_) {}
   const bootTab = HASH[location.hash] || sessionStorage.getItem("minmon.tab");
   if (bootTab && META[bootTab]) state.tab = bootTab;

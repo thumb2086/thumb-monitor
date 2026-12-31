@@ -20,18 +20,13 @@ const pricing = require('./pricing');
 // value minted its own reportCache/trendCache entry that nothing ever evicted
 // (cleanup runs every CACHE_CLEANUP_MS = 6h by default). Normalize to the known
 // set so an arbitrary query param cannot pick a scope or grow the cache.
-const SCOPE_DAYS = [-1, 1, 7, 30];
-// The heatmap fetches /api/stats?days=90 for its 90-day window. 90 is not a
-// report scope, but normalizeScope must not fold it into 7 — that shrank the
-// heatmap to a single week (v2.10.35 regression).
-const TREND_EXTRA_DAYS = [90];
+const SCOPE_DAYS = [1, 7, 30, 90, -1];
 const DEFAULT_SCOPE = 7;
 // Upper bound on reportCache/trendCache entries (see cleanExpiredCache).
 const CACHE_MAX_KEYS = 16;
 function normalizeScope(days) {
   const n = parseInt(days, 10);
   if (SCOPE_DAYS.includes(n)) return n;
-  if (TREND_EXTRA_DAYS.includes(n)) return n; // heatmap's 90-day trend bucket
   return DEFAULT_SCOPE;
 }
 
@@ -226,8 +221,6 @@ function ensureIndexes() {
 }
 
 const trendCache = {};
-const trendBusy = {};
-const trendPending = {};
 
 function cleanExpiredCache(cache, ttl) {
   const now = Date.now();
@@ -251,7 +244,7 @@ function cleanExpiredCache(cache, ttl) {
   }
 }
 
-async function generateTrend(days) {
+function generateTrend(days) {
   // Buckets: local midnights, today -> (days-1) days ago.
   // Values are sliced from the SHARED all-time attribution (getAttrAll(),
   // the same object the usage report uses) ??never a separate windowed
@@ -294,47 +287,47 @@ async function generateTrend(days) {
       }
     }
   }
-  const at = (b, f) => {
-    const D = a.perDay[localDayKey(b)];
-    return D ? D[f] : 0;
-  };
-  const sess = (b) => {
-    const D = a.perDay[localDayKey(b)];
-    return D ? D.sessions.size : 0;
-  };
-
-  return {
+  // 日期、熱圖與每日用量都沿用本機日界。轉成 UTC 會讓台灣的日期早一天。
+  const trend = {
     generatedAt: attrAllCache.at, // attribution build time, not response time
     cachedAt: Date.now(), // 快取產生時間（新鮮度與清理判讀用，與資料時間分開）
     step: 1,
     labels: buckets.map((b) => (b.getMonth() + 1) + '/' + b.getDate()),
-    dates: buckets.map((b) => b.toISOString().slice(0, 10)),
-    sessions: buckets.map(sess),
-    input: buckets.map((b) => at(b, 'input')),
-    output: buckets.map((b) => at(b, 'output')),
-    reasoning: buckets.map((b) => at(b, 'reasoning')),
-    cacheRead: buckets.map((b) => at(b, 'cacheRead')),
-    cost: buckets.map((b) => at(b, 'cost')),
+    dates: buckets.map(localDayKey),
+    sessions: [], input: [], output: [], reasoning: [], cacheRead: [], cacheWrite: [], cost: [],
+    peaks: { total: null, uncached: null },
   };
+  // 由新到舊，同值保留最近一天。先加總分攤量，再四捨五入供顯示。
+  const fields = ['input', 'output', 'reasoning', 'cacheRead', 'cacheWrite', 'cost'];
+  const best = { total: 0, uncached: 0 };
+  trend.dates.forEach((date, index) => {
+    const day = a.perDay[date];
+    trend.sessions.push(day?.sessions.size ?? 0);
+    for (const field of fields) trend[field].push(day?.[field] ?? 0);
+    if (!day) return;
+    const uncached = day.input + day.output + day.reasoning;
+    const cache = day.cacheRead + (day.cacheWrite || 0);
+    const total = uncached + cache;
+    for (const key of ['total', 'uncached']) {
+      const value = key === 'total' ? total : uncached;
+      if (value > best[key]) {
+        best[key] = value;
+        trend.peaks[key] = { index, date, tokens: Math.round(value), cacheShare: cache / total };
+      }
+    }
+  });
+  return trend;
 }
 
 function refreshTrend(days) {
   const key = String(days);
   const hit = trendCache[key];
-  const fresh = hit && Date.now() - (hit.cachedAt || hit.generatedAt) < TREND_MS;
-  if (fresh) return { trend: hit, pending: null };
-  let pending = trendPending[key];
-  if (!pending) {
-    pending = generateTrend(days).then((t) => {
-      if (t) trendCache[key] = t;
-    }).catch(() => {}).finally(() => {
-      delete trendBusy[key];
-      delete trendPending[key];
-    });
-    trendPending[key] = pending;
-    trendBusy[key] = true;
-  }
-  return { trend: hit ? Object.assign({}, hit, { stale: true }) : null, pending };
+  if (hit && hit.generatedAt === attrAllCache?.at && hit.dates[0] === localDayKey(new Date())
+      && Date.now() - hit.cachedAt < TREND_MS) return hit;
+  // 這裡只讀記憶體，資料庫仍由背景執行緒處理。快取過期的第一筆請求也能拿到趨勢。
+  const trend = generateTrend(days);
+  if (trend) trendCache[key] = trend;
+  return trend;
 }
 
 function localDayKey(d) { const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
@@ -667,14 +660,7 @@ const EMPTY_ATTR = {
   periods: new Map(), msgAgg: {}, msgAgentAgg: {},
 };
 function periodStartsFor(now) {
-  return {
-    1: periodStartMs(1, now),
-    7: periodStartMs(7, now),
-    30: periodStartMs(30, now),
-    // trailing-30 slice：給 /api/stats 的 30d 視窗用（與 trend 圖同窗，不是月至今）
-    '30t': periodStartMs(1, now) - 29 * 86400000,
-    '-1': 0,
-  };
+  return Object.fromEntries(SCOPE_DAYS.map(days => [days, periodStartMs(days, now)]));
 }
 async function buildAttrBundle(now) {
   const a = await attributeUsage(0, now, Object.values(periodStartsFor(now)));
@@ -742,10 +728,7 @@ function releaseScanLock() {
 }
 // 視窗工具計數的起始時間（今天/7天/30天/90天本地午夜），worker 掃完一次-bundle 時一併算好
 function toolWindowStarts(now) {
-  const d0 = new Date(now);
-  d0.setHours(0, 0, 0, 0);
-  const t0 = d0.getTime();
-  return [t0, t0 - 6 * 86400000, t0 - 29 * 86400000, t0 - 89 * 86400000];
+  return SCOPE_DAYS.filter(days => days > 0).map(days => periodStartMs(days, now));
 }
 // Cache is bound to the DATABASE PATH it was computed from, so pointing
 // OPENCODE_DATA at another DB (tests, a restored copy) never reuses it.
@@ -848,7 +831,7 @@ function loadBundleCache() {
         // 磁碟 bundle 的下次掃描時間 = 建置時間 + MIN_SCAN_INTERVAL：剛建好的快取啟動時不重掃。
         // 例外：快取缺視窗工具計數時（例如舊 standalone oc-stats 寫的快取 windows=null），
         // 只延 5 秒就允許重掃——否則 1/7/30 天視窗的工具排行要空整整一個掃描間隔（6 小時）。
-        const hasWindows = !!(o.tools && o.tools.windows && Object.keys(o.tools.windows).length);
+        const hasWindows = toolWindowStarts(o.builtAt).every(start => o.tools?.windows?.[start] && o.periods[start]);
         bundleWindowsComplete = hasWindows;
         nextScanAt = Math.max(nextScanAt, hasWindows ? o.builtAt + MIN_SCAN_INTERVAL : Date.now() + 5000);
         if (o.tools && o.tools.windows) {
@@ -874,24 +857,6 @@ function getAttrAll() {
   if (!attrAllCache) refreshAttrBundle();
   return attrAllCache ? attrAllCache.a : EMPTY_ATTR;
 }
-function getAttrPeriod(startMs) {
-  if (!attrAllCache) refreshAttrBundle();
-  if (!attrAllCache) return EMPTY_ATTR;
-  const periods = attrAllCache.a.periods;
-  const hit = periods.get(startMs);
-  if (hit) return hit;
-  // Key miss must NEVER fall back to the all-time buckets: that silently
-  // rendered lifetime tokens inside a Daily/Weekly card (the "7 days shows
-  // all-time models" bug). Pick the deepest slice that starts at or before
-  // the requested boundary; only a boundary older than every slice (or a
-  // bundle with no slices) legitimately means "all time".
-  let best = null;
-  for (const [k, sl] of periods) {
-    if (k === 0) continue;
-    if (k <= startMs && (!best || k > best.start)) best = sl;
-  }
-  return best || attrAllCache.a;
-}
 // Kick a fresh scan. The scan runs in a WORKER THREAD because it is
 // synchronous better-sqlite3 + JSON work: inline it froze the event loop for
 // 3-29s on a contended 2.7GB WAL DB, which is exactly what made cold starts
@@ -902,6 +867,11 @@ function refreshAttrBundle() {
   // Allow completely disabling background attribute scans via env var.
   if (ATTR_SCAN_DISABLED) return attrAllCache ? attrAllCache.a : null;
   const now = Date.now();
+  // 跨日或舊快取缺少週期時只提前觸發一次，失敗仍遵守掃描間隔。
+  if (attrAllCache && !attrAllCache.a.periods.has(periodStartMs(1, now)) && bundleWindowsComplete) {
+    bundleWindowsComplete = false;
+    nextScanAt = now;
+  }
   if (attrAllCache && now - attrAllCache.at < ATTR_TTL) return attrAllCache.a;
   // 還沒到下次掃描時間：直接用舊 bundle 回應，完全不碰硬碟（修掉舊寫法把 at 一直往後推導致永遠不掃、或反過來每次啟動重掃的循環）
   if (attrAllCache && now < nextScanAt) return attrAllCache.a;
@@ -1018,7 +988,10 @@ function settleBundle(now, msg) {
   if (now - (attrLastSave || 0) > BUNDLE_SAVE_MS) {
     attrLastSave = now;
     const windows = {};
-    for (const [s, v] of toolsWindowCache) windows[s] = v.counts;
+    for (const s of toolWindowStarts(now)) {
+      const v = toolsWindowCache.get(s);
+      if (v) windows[s] = v.counts;
+    }
     saveBundleCache(attrAllCache.a, toolsCache ? { ...toolsCache, windows } : null);
   }
   const waiters = attrBundleWaiters.splice(0);
@@ -1266,9 +1239,7 @@ function getWindowedStats(days) {
   const attr = getAttrAll();
   if (!attr || !attr.perDay) return null;
   const now = Date.now();
-  const d0 = new Date(now);
-  d0.setHours(0, 0, 0, 0);
-  const startMs = +d0 - (days - 1) * 86400000;
+  const startMs = periodStartMs(days, now);
   const sessSet = new Set();
   let messages = 0;
   let winDays = 0;
@@ -1293,10 +1264,9 @@ function getWindowedStats(days) {
   const tools = Object.entries(toolCounts)
     .map(([name, count]) => ({ name, count, pct: Math.round((count / totalToolUse) * 1000) / 10 }))
     .sort((a, b) => b.count - a.count);
-  const scopeKey = days === 30 ? '30t' : String(days);
-  const sliceStart = attr.byPeriodStart ? attr.byPeriodStart[scopeKey] : null;
-  const sl = sliceStart != null && attr.periods ? attr.periods.get(sliceStart) : null;
-  const modelSrc = sl && sl.perModelPeriod && Object.keys(sl.perModelPeriod).length ? sl.perModelPeriod : attr.perModel;
+  // 舊快取可能缺少 90 天切片，等背景補齊再顯示排行，避免混入全期用量。
+  const sl = attr.periods.get(startMs);
+  const modelSrc = sl?.perModelPeriod || {};
   const models = Object.entries(modelSrc)
     .map(([name, m]) => ({
       name,
@@ -1500,23 +1470,22 @@ function periodStartMs(days, now) {
   if (days === -1) return 0;
   const d = new Date(now);
   d.setHours(0, 0, 0, 0);
-  if (days <= 1) return d.getTime(); // Daily = today (local)
-  if (days <= 7) { d.setDate(d.getDate() - 6); return d.getTime(); } // Weekly = 7 local days
-  d.setDate(1);
-  return d.getTime(); // Monthly = month-to-date (local)
+  if (days > 1) d.setDate(d.getDate() - days + 1);
+  return d.getTime();
 }
 
 function buildReportFromDb(days) {
-  const now = attrAllCache ? attrAllCache.at : Date.now(); // use bundle time for consistency
+  const now = Date.now();
   const startMs = periodStartMs(days, now);
-  const label = days === -1 ? 'All' : days <= 1 ? 'Daily' : days <= 7 ? 'Weekly' : 'Monthly';
+  const a = attrAllCache?.a.periods.get(startMs);
+  if (!a) return null;
+  const label = days === -1 ? 'All' : days <= 1 ? 'Daily' : days <= 7 ? 'Weekly' : `近 ${days} 天`;
 
   // Period-scoped attribution: every number below (summary, providers, agents,
   // sessions, market/saved) is sliced to THIS period, so the tables sum to the
   // card. The all-time buckets (perDay) are still used for the summary totals
   // and stay identical to the trend chart for the same period.
-  const a = getAttrPeriod(startMs);
-  const aNow = attrAllCache ? attrAllCache.at : now; // snapshot time of the shared bundle
+  const aNow = attrAllCache.at;
   // Message-level stats per session within the period (period speed + active
   // time). One GROUP BY over the merged message view, mapped onto the same
   // session-meta buckets as tokens so row sets stay identical.
@@ -1707,7 +1676,7 @@ function buildReportFromDb(days) {
 
 function prewarmReports() {
   setImmediate(() => {
-    const scopes = [1, 7, 30, -1];
+    const scopes = SCOPE_DAYS;
     const warm = (i) => {
       if (i >= scopes.length) return;
       try {
@@ -1731,7 +1700,7 @@ function prewarmWindowStats() {
   if (windowPrewarmScheduled) return;
   windowPrewarmScheduled = true;
   setImmediate(() => {
-    const scopes = [1, 7, 30];
+    const scopes = SCOPE_DAYS.filter(days => days > 0);
     const warm = (i) => {
       if (i >= scopes.length) {
         windowPrewarmScheduled = false;
@@ -1745,7 +1714,7 @@ function prewarmWindowStats() {
       try {
         const snap = attrAllCache?.a?.builtAt || attrAllCache?.at || 0;
         const w = getWindowedStats(scopes[i]);
-        if (w) windowStatsCache.set(scopes[i], { at: Date.now(), snap, val: w });
+        if (w) windowStatsCache.set(scopes[i], { at: Date.now(), day: localDayKey(new Date()), snap, val: w });
       } catch (_) {}
       setImmediate(() => warm(i + 1));
     };
@@ -1755,12 +1724,12 @@ function prewarmWindowStats() {
 
 function refreshReport(days) {
   const key = String(days);
-  const hit = reportCache[key];
+  const hit = reportCache[key]?.generatedAt === attrAllCache?.at && attrAllCache?.a.periods.has(periodStartMs(days, Date.now())) ? reportCache[key] : null;
   const fresh = hit && Date.now() - (hit.cachedAt || hit.generatedAt) < REPORT_TTL;
   if (fresh) return { report: hit, ready: true };
   // Never build a report from a missing bundle: an all-zero report would sit in
   // the 10-minute cache and blank the whole dashboard until it expires.
-  if (!attrAllCache) {
+  if (!attrAllCache?.a.periods.has(periodStartMs(days, Date.now()))) {
     refreshAttrBundle();
     return { report: null, ready: false };
   }
@@ -1811,14 +1780,14 @@ const handleHttpRequest = async (req, res) => {
 
   if (u === '/api/stats') {
     const days = normalizeScope(url.searchParams.get('days') || DEFAULT_SCOPE);
-    const r = refreshTrend(days);
+    const trend = refreshTrend(days);
     // 依週期視窗：overview/cost/tools/models 跟 trend 同窗（all 才用全期快取）
     let data = state.data;
     let modelsTop = state.models;
     if (state.data && days !== -1 && days > 0) {
       const snap = attrAllCache?.a?.builtAt || attrAllCache?.at || 0;
       const hit = windowStatsCache.get(days);
-      if (hit && hit.snap === snap && Date.now() - hit.at < 60000) {
+      if (hit && hit.snap === snap && hit.day === trend?.dates[0] && Date.now() - hit.at < 60000) {
         data = hit.val;
         modelsTop = hit.val.models;
       } else {
@@ -1830,7 +1799,7 @@ const handleHttpRequest = async (req, res) => {
             data = w;
             modelsTop = w.models;
             if (!attrWorkerActive || (w.tools && w.tools.length)) {
-              windowStatsCache.set(days, { at: Date.now(), snap, val: w });
+              windowStatsCache.set(days, { at: Date.now(), day: trend?.dates[0], snap, val: w });
             }
           }
         } catch (e) { /* 視窗計算失敗時退回全期資料 */ }
@@ -1843,8 +1812,8 @@ const handleHttpRequest = async (req, res) => {
       generatedAt: state.updatedAt,
       data,
       models: modelsTop,
-      trend: r.trend,
-      trendReady: !!r.trend,
+      days, trend,
+      trendReady: !!trend,
     });
   } else if (u === '/api/report') {
     const daysParam = url.searchParams.get('days');
@@ -1922,7 +1891,10 @@ const handleHttpRequest = async (req, res) => {
     } catch (e) { respond({ ok: false, error: e.message }); }
   } else if (u === '/api/openrouter-quota') {
     // Never await the network on the request path (see getOpenRouterQuota).
-    respond(getOpenRouterQuota());
+    respond({ ...getOpenRouterQuota(), keyruo: getKeyRuoUsage() });
+  } else if (u === '/api/keyruo-usage') {
+    const current = getKeyRuoUsage(url.searchParams.get('refresh') === '1');
+    respond(keyRuoFlight ? await keyRuoFlight : current);
   } else if (u === '/favicon.ico') {
     // Inline 1x1 transparent PNG: browsers request this automatically and a
     // 404 here shows up as a console error on every page load.
@@ -1957,6 +1929,84 @@ let ocInitPromise = null;
 // helpers and bail out before any server-side side effect (listening, timers,
 // signal handlers). `bin` points straight at this file, so a normal
 // `opencode-dashboard` run always has require.main === module.
+// KeyRuo 的用量查詢只連到原供應商，禁止轉址。設定與憑證不進入快取或回應。
+const KEYRUO_BASE = 'https://api.keyruo.com/v1';
+let keyRuoFlight = null;
+let keyRuoCache = null;
+const keyRuoNumber = value => Number.isFinite(value) && value >= 0 ? value : null;
+function keyRuoPeriod(row) {
+  const requests = keyRuoNumber(row?.requests);
+  if (requests == null) return null;
+  const read = keyRuoNumber(row.cache_read_tokens);
+  const write = keyRuoNumber(row.cache_creation_tokens ?? row.cache_write_tokens ?? 0);
+  return {
+    requests, tokens: keyRuoNumber(row.total_tokens), input: keyRuoNumber(row.input_tokens),
+    output: keyRuoNumber(row.output_tokens), cache: read == null || write == null ? null : read + write,
+    actual: keyRuoNumber(row.actual_cost), standard: keyRuoNumber(row.cost),
+  };
+}
+async function readKeyRuoUsage(key, label) {
+  const r = await fetch(KEYRUO_BASE + '/usage', {
+    headers: { Authorization: 'Bearer ' + key, Accept: 'application/json' },
+    redirect: 'error', signal: AbortSignal.timeout(8000),
+  });
+  if (!r.ok) return { label, error: `HTTP ${r.status}` };
+  const j = await r.json();
+  const today = keyRuoPeriod(j.usage?.today), total = keyRuoPeriod(j.usage?.total);
+  if (j.isValid === false || !today || !total) return { label, error: '用量資料不完整' };
+  return { label, today, total, balance: keyRuoNumber(j.balance), rpm: keyRuoNumber(j.usage.rpm),
+    tpm: keyRuoNumber(j.usage.tpm), averageMs: keyRuoNumber(j.usage.average_duration_ms) };
+}
+
+async function collectKeyRuoUsage() {
+  const home = require('node:os').homedir();
+  const file = path.join(home, '.config', 'opencode', 'opencode.jsonc');
+  const cfg = JSON.parse((await fs.promises.readFile(file, 'utf8')).replace(/^\uFEFF/, ''));
+  const seen = new Set(), rows = [];
+  for (const [provider, label] of [['keyruo', 'GPT-6.3 Astra'], ['keyruo-sol', 'GPT-6.1 Sol']]) {
+    const settings = cfg.providers?.[provider]?.settings;
+    if (settings?.baseURL !== KEYRUO_BASE) continue;
+    let key = settings.apiKey;
+    if (provider === 'keyruo-sol' && key === '{file:~/.thumb-secrets/keyruo-sol.key}') {
+      key = await fs.promises.readFile(path.join(home, '.thumb-secrets', 'keyruo-sol.key'), 'utf8').catch(() => '');
+    }
+    key = typeof key === 'string' ? key.trim() : '';
+    if (!key || key.startsWith('{')) { rows.push({ label, error: '未取得金鑰' }); continue; }
+    if (seen.has(key)) continue;
+    seen.add(key);
+    try { rows.push(await readKeyRuoUsage(key, label)); }
+    catch { rows.push({ label, error: '連線失敗或逾時' }); }
+  }
+  const valid = rows.filter(row => !row.error);
+  if (!valid.length) return { ok: false, rows, error: rows.length ? '用量查詢失敗' : '未設定 KeyRuo' };
+  const sum = get => valid.every(row => get(row) != null) ? valid.reduce((v,row) => v + get(row), 0) : null;
+  const period = name => Object.fromEntries(Object.keys(valid[0][name]).map(k => [k, sum(row => row[name][k])]));
+  const total = period('total');
+  const duration = sum(row => row.averageMs == null ? null : row.averageMs * row.total.requests);
+  // 同帳戶的兩把金鑰共享餘額，只取最後一次有效讀值。用量逐把加總，不併入本機統計。
+  const balance = valid.filter(row => row.balance != null).at(-1)?.balance ?? null;
+  return { ok: true, rows, partial: valid.length !== rows.length, fetchedAt: Date.now(),
+    balance, today: period('today'), total, rpm: sum(row => row.rpm), tpm: sum(row => row.tpm),
+    averageMs: total.requests && duration != null ? duration / total.requests : null };
+}
+
+function getKeyRuoUsage(manual = false) {
+  const age = Date.now() - (keyRuoCache?.checkedAt || 0);
+  const limited = keyRuoCache?.rows?.some(row => row.error === 'HTTP 429');
+  if (age < (limited ? 300000 : manual ? 15000 : 60000)) return keyRuoCache;
+  if (!keyRuoFlight) {
+    keyRuoFlight = collectKeyRuoUsage().catch(() => ({ ok: false, error: '無法讀取 OpenCode 設定' }))
+      .then(result => {
+        const last = keyRuoCache;
+        keyRuoCache = !result.ok && last?.ok && result.rows?.length
+          ? { ...last, stale: true, error: result.error, rows: result.rows, checkedAt: Date.now() }
+          : { ...result, checkedAt: Date.now() };
+        return keyRuoCache;
+      }).finally(() => { keyRuoFlight = null; });
+  }
+  return { ...keyRuoCache, pending: true };
+}
+
 // ---- OpenRouter quota (key-level remaining credits & free-tier RPD) ------
 const OR_KEY_FILE = path.join(process.env.USERPROFILE || process.env.HOME || '', '.thumb-secrets', 'openrouter-keys.txt');
 const OR_QUOTA_TTL = 5 * 60 * 1000;
@@ -2153,9 +2203,9 @@ function initOcService() {
         if (r && r.stats && r.stats.ok) reportCache[String(d)] = r;
       } catch (_) {}
     }
-    for (const d of [1, 7, 30, 90, -1]) {
+    for (const d of SCOPE_DAYS) {
       try {
-        const t = await generateTrend(d);
+        const t = generateTrend(d);
         if (t) trendCache[String(d)] = t;
       } catch (_) {}
     }

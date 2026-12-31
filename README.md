@@ -6,7 +6,7 @@
 |---|---|---|
 | **Mining** | 本機 GPU（nvidia-smi）、SRBMiner/XMRig 本地 API、unMineable、Pearl 網路 | 算力、GPU 溫度/功耗/時脈、接受/拒絕 shares、池餘額與出金門檻、各幣出金預估時間、資產 |
 | **Trading** | Vest Markets API（本機 `vest_api.py info --json` 唯讀查詢）、Hyperliquid 公開 API、Solana RPC + Jupiter 價格、本機 `ml_lab`/`ml_live` 檔案 | Vest Funded 權益估約/累計盈虧/剩餘回撤額度/持倉（含 TP/SL 在簿狀態）、Hyperliquid 帳戶淨值、持倉與未實現損益、歷史勝率/已實現/手續/爆倉、Solana 現貨、ML 排行榜（變體設定×紙上帳戶，按權益排序，<30 筆平倉標「樣本不足」不排名，CHAMPION 列讀正式帳戶）。Web Trading 另有：5 秒即時報價層（價格/浮動損益/權益，JSON 結構與即時值分層不互相覆蓋）、15 秒更新 15m K 線（畫進場/TP/SL 水平線、關注清單可鎖定）、市場/績效兩頁自動輪播（預設 30 秒，`?rotate=N` 調整、`?rotate=0` 關閉並回到一般版面） |
-| **OC Stats** | opencode.db（monitor 原生資料層） | sessions/messages、Token 用量、花費、省下估算、各模型成本排行 |
+| **OC Stats** | 本機 opencode.db、KeyRuo 用量 API | 每日 Token 趨勢、含與不含快取的單日峰值、各模型成本排行、KeyRuo 可用餘額與每日回饋試算 |
 | **Social** | `.work/social/*.db`（tools/social 的 Python 同步器每 10 分鐘寫入） | Threads 追蹤者/最新一日瀏覽/貼文互動數、跨平台觀看紀錄（近 14 天趨勢、平台統計、最近看過） |
 
 唯讀監控：**不持私鑰、不下單、不轉帳**。所有資料都是抓來看，沒有任何寫入交易或鏈上動作的程式碼。
@@ -67,7 +67,9 @@ minmon check-pool       # 測試各地區 stratum 端點、推薦最快的
 
 每個分頁的資料各自快取：切換時先顯示舊資料再背景更新，不會卡在「載入中」。面板會撐滿整個終端機高度（不再只佔上半螢幕）。
 
-Web 面板頂部分頁可切 Mining / Trading / OC Stats / Social，點擊或 `←`/`→` 都行，每 10 秒自動更新；OC 頁含每日 Sessions 趨勢圖、Cache 命中率；Mining 的 GPU 表含使用率欄。
+Web 面板預設顯示總覽。按 `←` / `→` 或 `1` 至 `4` 切頁，`D` 切換總覽與明細，`R` 立即更新。交易頁的市場與績效輪播只在明細啟用。切到背景會暫停自動請求。
+
+開啟 [OC Stats](http://127.0.0.1:24868/#oc) 可切換今天、7 天、30 天、90 天或全部。點選折線圖後可用方向鍵逐日查看。KeyRuo 卡片獨立顯示今日用量，不受本機統計期間影響。
 
 埠說明：Web 預設連線埠 24868（舊預設 4868 位於 Windows/Hyper-V 常保留的 4847–4946 範圍內、會回 EACCES 而非「已被占用」，故改用 24868），只綁 `127.0.0.1`。若偏好埠被占用或落在系統保留範圍，啟動時會自動往後找可用埠，並在啟動訊息印出實際網址以該網址為準。
 
@@ -78,6 +80,7 @@ Web 面板頂部分頁可切 Mining / Trading / OC Stats / Social，點擊或 `�
 - **Mining**：`nvidia-smi`、SRBMiner（預設 :60130）/XMRig（:60070）本地 API、unMineable API（憑證可從 env / 設定檔讀取，唯讀查詢）、Pearl 公開端點。
 - **Trading**：Hyperliquid `api.hyperliquid.xyz/info`（公開）、Solana 主網 RPC（公開）+ Jupiter 價格（公開）。只讀地址的公開鏈上資料，不需要私鑰。
 - **OC Stats**：本機 opencode 的 `opencode.db`（唯讀、WAL 模式），由 monitor 內建的 OC Stats 資料層（`src/ocstats`）掃描。它與 Web 面板同行程運行，不再另開子服務或第二個埠，獨立的 opencode-statboard（oc-stats）專案已不需要。
+- **KeyRuo**：若 OpenCode 已設定 `keyruo` 或 `keyruo-sol`，後端會使用這些金鑰向 KeyRuo 查詢用量，瀏覽器不會收到金鑰。用量依已連接金鑰加總，共用帳戶餘額只取一次。Web 依今日實付試算各階累計回饋，每日台灣時間 00:00 重算；實際入帳以官網為準。
 
 環境變數：
 
@@ -100,4 +103,4 @@ npm run demo      # 示範 TUI
 
 ## License
 
-MIT © thumb2086
+[MIT + NO CLAUDE（MITNC-1.0）](LICENSE) © thumb2086

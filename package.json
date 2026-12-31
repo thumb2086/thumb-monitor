@@ -1,7 +1,7 @@
 {
   "name": "thumb-monitor",
   "version": "1.3.15",
-  "description": "三合一終端機/Web 監控面板：GPU 挖礦 (SRBMiner/unMineable) · 交易 (Vest Funded/Hyperliquid/Solana) · opencode 用量統計 (OC Stats)。",
+  "description": "四合一終端機與 Web 監控面板：GPU 挖礦、交易、OpenCode 與 KeyRuo 用量、社群動態。支援 MCP 唯讀查詢。",
   "keywords": [
     "mining",
     "monitor",
@@ -19,7 +19,7 @@
     "opentui",
     "cli"
   ],
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "author": "thumb2086",
   "repository": {
     "type": "git",
@@ -35,10 +35,11 @@
     "thumb-monitor": "bin/thumb-monitor.js"
   },
   "files": [
-    "bin",
-    "src",
-    "web",
-    "docs",
+    "bin/thumb-monitor.js",
+    "src/*.{js,cjs,mjs}",
+    "src/*/*.{js,cjs,mjs}",
+    "web/index.html",
+    "docs/*.md",
     "LICENSE",
     "README.md"
   ],
