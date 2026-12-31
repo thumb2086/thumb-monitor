@@ -95,6 +95,37 @@ async function test() {
     }
     await page.waitForSelector('#view[aria-busy=false] #plot');
     assert.equal(new URL(page.url()).searchParams.get('days'),'7');
+    const countOC=()=>calls.filter(x=>x==='/api/ocstats').length;
+    const start=countOC();
+    await page.evaluate(()=>{
+      const seg=document.querySelector('#daysSeg');
+      for(let i=0;i<3;i++) seg.dispatchEvent(new WheelEvent('wheel',{deltaY:100,bubbles:true,cancelable:true}));
+    });
+    await page.waitForSelector('#days-1[aria-pressed=true]');
+    await page.waitForSelector('#view[aria-busy=false] #plot');
+    assert.equal(countOC()-start,1,'快速滾動只查最後選定的期間');
+    assert.equal(await page.locator('.readout strong').textContent(),'18');
+    await page.evaluate(()=>{
+      for(const hidden of [true,false,true,false]) {
+        Object.defineProperty(document,'hidden',{value:hidden,configurable:true});
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
+    });
+    await page.waitForSelector('#view[aria-busy=false]');
+    assert.equal(countOC()-start,1,'短時間切回視窗沿用剛取得的統計');
+    await page.evaluate(()=>{
+      document.querySelector('#daysSeg').dispatchEvent(new WheelEvent('wheel',{deltaY:-100,bubbles:true}));
+      Object.defineProperty(document,'hidden',{value:true,configurable:true});
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.clock.fastForward(1000);
+    assert.equal(countOC()-start,1,'背景取消尚未送出的查詢');
+    await page.evaluate(()=>{
+      Object.defineProperty(document,'hidden',{value:false,configurable:true});
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForSelector('#view[aria-busy=false][data-days="90"] #plot');
+    assert.equal(countOC()-start,2,'返回時補查新期間一次');
     await page.keyboard.press('1');
     await page.click('#mineDiff');
     assert.equal(await page.locator('.hero h2').innerText(),'網路難度');

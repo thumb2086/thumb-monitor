@@ -1490,13 +1490,14 @@ th.sorted{color:var(--text)}
     state.inflight = state.inflight || {};
     state.reqSeq = state.reqSeq || {};
     state.queued = state.queued || {};
-    if (silent && state.inflight[tab]) return;
+    if (silent && state.inflight[tab] && (tab!=='oc' || state.pendingDays===state.ocDays)) return;
     const seq = (state.reqSeq[tab] = (state.reqSeq[tab] || 0) + 1);
     if (state.inflight[tab]) { state.queued[tab] = { silent }; return; }
     state.inflight[tab] = true;
     if (!silent) $("#refresh").classList.add("spin");
     if (tab === state.tab) { state.error = null; renderStatus(); }
     const ocSnap = tab === "oc" ? state.ocDays : undefined;
+    if (tab==='oc') state.pendingDays=ocSnap;
     try {
       const j = await fetchTab(tab, ocSnap);
       if (seq !== state.reqSeq[tab]) return; // 已被更新的切換取代，丟棄舊資料
@@ -1525,7 +1526,7 @@ th.sorted{color:var(--text)}
   // ---------- render ----------
   function renderStatus() {
     const data = state.data[state.tab];
-    const busy = state.inflight?.[state.tab] || data?.loading && !data?.ok;
+    const busy = (state.tab==='oc' && daysTimer) || state.inflight?.[state.tab] || data?.loading && !data?.ok;
     const stamp = state.tab === 'oc' ? (data?.days === state.ocDays && (data?.trend?.generatedAt || data?.generatedAt)) : state.updated[state.tab];
     $("#updated").textContent = stamp ? (state.tab==='oc'?'本機統計 ':'資料 ') + when(stamp) : "等待中";
     $(".status").dataset.state = state.error ? 'error' : busy ? 'busy' : 'ready';
@@ -1773,9 +1774,14 @@ th.sorted{color:var(--text)}
   }
 
   // ---------- wiring ----------
+  function needsUpdate(tab) {
+    return state.error || !state.updated[tab] || Date.now()-state.updated[tab]>=(tab==='social'?60000:10000)
+      || (tab==='oc' && state.data.oc?.days!==state.ocDays);
+  }
   function go(tab, { silent = false } = {}) {
     if (!Object.hasOwn(META,tab)) return;
     if (state.tab === tab) return;
+    cancelDays();
     window.scrollTo(0,0);
     state.full=false; reportInflight=null;
     state.error = null;
@@ -1783,7 +1789,7 @@ th.sorted{color:var(--text)}
     sessionStorage.setItem("minmon.tab", tab);
     history.replaceState(null, "", "#" + tab);
     render();
-    if (!state.updated[tab] || Date.now()-state.updated[tab]>=10000 || (tab==='oc' && state.data.oc?.days!==state.ocDays)) load(tab, { silent });
+    if (needsUpdate(tab)) load(tab, { silent });
     else if (tab==='oc') loadKeyRuo(false);
   }
   function toggleDetails(source) {
@@ -1798,7 +1804,27 @@ th.sorted{color:var(--text)}
   }
   document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => go(b.dataset.tab)));
   // 保留同一個期間列，讓連續滾動與點擊共用週期切換、網址及請求排序。
-  let wheelDelta=0, wheelAt=0;
+  let wheelDelta=0, wheelAt=0, daysTimer=null;
+  function cancelDays() {
+    clearTimeout(daysTimer);
+    daysTimer=null;
+  }
+  function selectDays(days, rolling=false) {
+    if (state.ocDays===days && !daysTimer) return;
+    cancelDays();
+    state.ocDays=days; state.selectedDay=null; state.error=null;
+    const url=new URL(location.href);
+    url.searchParams.set('days',days===-1?'all':days);
+    history.replaceState(null,'',url);
+    // 滾動時立即標示期間，停下後只讀取最後一個選項。
+    if (rolling) daysTimer=setTimeout(()=>{
+      daysTimer=null;
+      if (needsUpdate('oc')) load('oc');
+      else renderStatus();
+    },140);
+    render();
+    if (!rolling) load('oc');
+  }
   $('#headChips').addEventListener('wheel',e=>{
     const seg=e.target.closest('#daysSeg');
     if(!seg || e.ctrlKey || e.metaKey || e.altKey || !e.deltaY) return;
@@ -1812,7 +1838,7 @@ th.sorted{color:var(--text)}
     wheelDelta=0;
     if(next) {
       if(seg.contains(document.activeElement)) next.focus({preventScroll:true});
-      next.click();
+      selectDays(Number(next.dataset.days),true);
     }
   },{passive:false});
   document.addEventListener("click", (e) => {
@@ -1828,12 +1854,7 @@ th.sorted{color:var(--text)}
       render();return;
     }
     const days = e.target.closest("button[data-days]");
-    if (days) {
-      if (state.ocDays === Number(days.dataset.days)) return;
-      state.ocDays = Number(days.dataset.days); state.selectedDay = null;
-      const url = new URL(location.href); url.searchParams.set('days',state.ocDays === -1 ? 'all' : state.ocDays);
-      history.replaceState(null,'',url); state.error = null; render(); load("oc"); return;
-    }
+    if (days) { selectDays(Number(days.dataset.days)); return; }
     const mode = e.target.closest(".usage button[data-mode]");
     if (mode) { state.tokenMode = mode.dataset.mode; state.selectedDay = null; render(); return; }
     const pg = e.target.closest && e.target.closest("#pageSeg button[data-page]");
@@ -1848,6 +1869,7 @@ th.sorted{color:var(--text)}
     render();
   });
   function refreshCurrent() {
+    cancelDays();
     if (state.tab === 'oc') loadKeyRuo(true);
     load(state.tab);
   }
@@ -1868,7 +1890,7 @@ th.sorted{color:var(--text)}
 
   // auto refresh（只更新目前分頁，不影響其他分頁的快取）
   setInterval(() => {
-    if (document.hidden) return;
+    if (document.hidden || daysTimer) return;
     if (state.tab==='social' && !state.error && Date.now()-state.updated.social<60000) return;
     load(state.tab, { silent: true });
   }, 10000);
@@ -1884,8 +1906,13 @@ th.sorted{color:var(--text)}
   });
   document.addEventListener('visibilitychange',()=>{
     if (state.tab==='trading') applyTradingPage();
-    if(document.hidden) {reportInflight=null;return;}
-    load(state.tab,{silent:true}); pollMids();
+    if(document.hidden) {cancelDays();reportInflight=null;return;}
+    if(needsUpdate(state.tab)) load(state.tab,{silent:true});
+    else {
+      renderStatus();
+      if(state.tab==='oc') {loadKeyRuo(false);loadDetails(state.data.oc);}
+    }
+    pollMids();
   });
 
   // boot: hash > sessionStorage > mining
